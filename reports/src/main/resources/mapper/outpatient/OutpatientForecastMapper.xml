@@ -24,6 +24,7 @@
         FROM TR_OUTP_FIN_CLINIC_MASTER c
         INNER JOIN TR_DEPT_DICT d ON c.dept_code = d.dept_code
         WHERE c.stat_date BETWEEN #{startDate} AND #{endDate}
+        and c.IS_RETURN_TYPE = 1
         <include refid="deptFilter"/>
         GROUP BY c.stat_date
     </select>

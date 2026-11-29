@@ -37,11 +37,10 @@
         p.prescriptionRateNum AS executionRateDen -- 药品处方执行率-分母
         FROM (
             SELECT COUNT(1) AS outpatientVolume -- 门诊量
-            FROM powerihsp_register_order ro
-            JOIN public_order_master om ON ro.order_id = om.order_id
-            WHERE ro.out_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
+            FROM TR_OUTP_FIN_CLINIC_MASTER ro
+            WHERE ro.stat_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
               AND ro.out_date &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
-              AND ro.order_status != 5
+              and ro.IS_RETURN_TYPE = 1
         ) v,
         (
             SELECT
