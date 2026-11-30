@@ -1,0 +1,1113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>门诊现金统计报表</title>
+    <style>
+        :root {
+            --bg-main: #f4f7f9;
+            --card-bg: #ffffff;
+            --text-title: #1a3a4a;
+            --text-main: #334e5e;
+            --text-muted: #78909c;
+            --medical-blue: #0b5e7e;
+            --medical-blue-light: #e6f0f5;
+            --income-green: #2c7a4d;
+            --refund-orange: #c96f3e;
+            --net-blue: #2c7da0;
+            --border-color: #d0dde6;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background-color: var(--bg-main);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            color: var(--text-main);
+            padding: 24px;
+        }
+
+        .dashboard-container { max-width: 1680px; margin: 0 auto; }
+
+        .header-card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 12px 20px;
+            margin-bottom: 16px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.02);
+            border: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .header-title { font-size: 18px; font-weight: 700; color: var(--medical-blue); }
+
+        .control-panel { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+        .date-group {
+            display: flex;
+            align-items: center;
+            background: var(--bg-main);
+            border: 1px solid var(--border-color);
+            padding: 6px 14px;
+            border-radius: 8px;
+            gap: 8px;
+        }
+        .date-group label { font-size: 13px; font-weight: 600; color: var(--medical-blue); }
+        .date-group input {
+            border: none;
+            background: transparent;
+            color: var(--text-main);
+            font-size: 13px;
+            outline: none;
+            cursor: pointer;
+        }
+
+        .btn {
+            border: none;
+            padding: 8px 20px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none !important; }
+
+        .btn-query { background: var(--medical-blue); color: white; }
+        .btn-query:hover { background: #08475f; transform: translateY(-1px); }
+        .btn-refetch { background: var(--refund-orange); color: white; }
+        .btn-refetch:hover { background: #a5572f; transform: translateY(-1px); }
+        .btn-save { background: var(--income-green); color: white; }
+        .btn-save:hover { background: #1e5e38; transform: translateY(-1px); }
+        .btn-print { background: var(--net-blue); color: white; }
+        .btn-print:hover { background: #1f5f7a; transform: translateY(-1px); }
+        .btn-excel { background: #1d6f42; color: white; }
+        .btn-excel:hover { background: #14532d; transform: translateY(-1px); }
+
+        .btn-group {
+            display: flex;
+            background: var(--bg-main);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .btn-option {
+            border: none;
+            background: transparent;
+            padding: 8px 14px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.2s;
+            border-right: 1px solid var(--border-color);
+        }
+        .btn-option:last-child { border-right: none; }
+        .btn-option:hover { background: #e2ecf3; color: var(--medical-blue); }
+        .btn-option.active { background: var(--medical-blue); color: white; }
+
+        .filter-label { font-size: 13px; font-weight: 600; color: var(--text-main); }
+
+        .table-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 20px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.02);
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+            border: 1px solid #b8c5ce;
+            border-radius: 8px;
+            background: #ffffff !important;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+        }
+
+        .data-table {
+            width: max-content;
+            min-width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            font-size: 13px;
+        }
+
+        .data-table th {
+            background: #f8fafc;
+            color: var(--medical-blue);
+            font-weight: 700;
+            padding: 8px 4px;
+            border-bottom: 2px solid var(--border-color);
+            border-right: 1px solid var(--border-color);
+            text-align: center;
+            line-height: 1.35;
+        }
+        .data-table th:last-child { border-right: none; }
+
+        .data-table td {
+            padding: 6px;
+            border-bottom: 1px solid var(--border-color);
+            border-right: 1px solid var(--border-color);
+            text-align: center;
+            white-space: nowrap;
+        }
+        .data-table td:last-child { border-right: none; }
+        .data-table tbody tr:hover td { background: #f4f9fc; }
+
+        /* bt10 合并区补边框: 末列规则会把合并大格与相邻行末格的右边框去掉 */
+        .data-table td.merge-cell,
+        .data-table td.merge-edge { border-right: 1px solid var(--border-color); }
+
+        /* bt15 备注列自适应: 全表无备注数据时收窄, 有数据才放宽(内容nowrap继续向右撑) */
+        .th-remarks { min-width: 60px; }
+        .data-table.has-remarks .th-remarks { min-width: 150px; }
+
+        .table-main-title { text-align: center; }
+        .table-main-title .t-title {
+            font-size: 20px;
+            font-weight: 700;
+            color: #333;
+            letter-spacing: 2px;
+        }
+        .table-main-title .t-title.total-mode { color: #e64545; }
+
+        .cell-money { cursor: pointer; min-height: 18px; }
+        /* bt22 不可输入操作员的HIS两列置灰锁定 */
+        .data-table td.cell-locked { background: #f5f5f5; color: #999; cursor: not-allowed; }
+        /* bt13 备注不换行: 内容多了整表向右撑出横向滚动, 不挤前面列 */
+        .cell-money[data-field="remarks"], td.cell-remarks { white-space: pre; }
+        /* bt23 全表负金额红字(计算/返回/编辑值统一) */
+        .neg { color: #e64545; }
+        .cell-changed { color: #f5222d !important; font-weight: 700; }
+
+        .row-computed td { background: #fdf6ec; font-weight: 600; }
+        .row-total td { background: #eef4f8; font-weight: 700; }
+
+        .cell-edit-input {
+            width: 90%;
+            border: 1px solid var(--medical-blue);
+            border-radius: 4px;
+            padding: 3px 6px;
+            font-size: 13px;
+            text-align: right;
+            outline: none;
+        }
+        .cell-edit-textarea {
+            width: 96%;
+            border: 1px solid var(--medical-blue);
+            border-radius: 4px;
+            padding: 6px;
+            font-size: 13px;
+            outline: none;
+            resize: vertical;
+        }
+
+        .merge-remarks {
+            min-height: 300px;
+            max-width: 340px;
+            white-space: pre-wrap;
+            word-break: break-word;
+            display: flex;
+            align-items: flex-start;
+            justify-content: flex-start;
+            text-align: left;
+            cursor: pointer;
+            overflow: hidden;
+        }
+
+        .sign-line {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 10px 2px;
+            padding-right: 120px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .empty-data { text-align: center; color: var(--text-muted); padding: 40px 0 !important; }
+
+        .notice-banner {
+            display: none;
+            padding: 50px 20px;
+            text-align: center;
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--text-muted);
+            background: #fdfaf5;
+            border: 1px dashed var(--border-color);
+            border-radius: 8px;
+        }
+        .notice-banner.show { display: block; }
+
+        .loading-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255, 255, 255, 0.7);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 14px;
+            z-index: 9999;
+        }
+        .loading-overlay.show { display: flex; }
+        .spinner {
+            width: 42px; height: 42px;
+            border: 4px solid var(--medical-blue-light);
+            border-top-color: var(--medical-blue);
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        @media print {
+            @page { size: A4; margin: 10mm; }
+            body { background: #fff; padding: 0; }
+            .header-card, .no-print { display: none !important; }
+            .table-card { border: none; box-shadow: none; padding: 0; }
+            .table-wrapper { border: none; box-shadow: none; overflow: visible; }
+            /* bt16 打印边框: 换collapse模型逐格实线, 避免separate模型+zoom缩放致发丝边框丢失; 保留行底色 */
+            .data-table { font-size: 12px; border-collapse: collapse; border: 2px solid #333;
+                -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .data-table th, .data-table td { border: 1px solid #333 !important; }
+            /* bt19 打印行距: --fill-pad由fitToA4按两页富余高度动态均摊, 让第二页排满不留大白 */
+            .data-table th, .data-table td { padding: calc(10px + var(--fill-pad, 0px)) 6px; }
+            .cell-money, .merge-remarks { cursor: default; }
+        }
+    </style>
+</head>
+<body>
+<div class="dashboard-container">
+
+    <div class="header-card">
+        <div class="header-title" id="pageTitle">门诊现金统计报表</div>
+        <div class="control-panel">
+            <div class="date-group">
+                <label>日期：</label>
+                <input type="date" id="billDate">
+            </div>
+            <span class="filter-label">是否住院窗口：</span>
+            <div class="btn-group" id="inpWindowGroup">
+                <button class="btn-option active" data-val="0">否</button>
+                <button class="btn-option" data-val="1">是</button>
+            </div>
+            <span class="filter-label">是否自助机：</span>
+            <div class="btn-group" id="amtGroup">
+                <button class="btn-option active" data-val="0">否</button>
+                <button class="btn-option" data-val="1">是</button>
+            </div>
+            <span class="filter-label">是否汇总筛选：</span>
+            <div class="btn-group" id="totalFlagGroup">
+                <button class="btn-option active" data-val="0">非汇总</button>
+                <button class="btn-option" data-val="1">汇总</button>
+                <button class="btn-option" data-val="2">月初报表</button>
+            </div>
+            <button class="btn btn-query" id="btnSearch">搜索</button>
+            <button class="btn btn-refetch" id="btnReFetch">重新获取</button>
+            <button class="btn btn-print no-print" id="btnPrint">打印</button>
+            <button class="btn btn-excel no-print" id="btnExport">导出</button>
+            <button class="btn btn-save no-print" id="btnSave">保存</button>
+        </div>
+    </div>
+
+    <div class="table-card">
+        <div class="notice-banner no-print" id="noticeBanner"></div>
+        <div class="table-wrapper" id="tableWrapper">
+            <table class="data-table" id="reportTable">
+                <thead>
+                <tr>
+                    <th colspan="14" class="table-main-title"><span class="t-title" id="tableTitle">门诊现金统计报表</span></th>
+                </tr>
+                <tr>
+                    <th style="min-width:44px">序号</th>
+                    <th style="min-width:60px">姓名</th>
+                    <th>HIS<br>预交金</th>
+                    <th>HIS<br>医疗收入</th>
+                    <th>应交报表数<br>（1）</th>
+                    <th>前日暂收款<br>（2）</th>
+                    <th id="thHoliday">节假日暂收款</th>
+                    <th style="color:#d00000">实交报表数<br>（3=1-2）</th>
+                    <th style="color:#d00000">当日暂收款1<br>（4）</th>
+                    <th>实收现金数<br>（5=3+4）</th>
+                    <th>留存差额数<br>（6=7-3-8）</th>
+                    <th>留存现金数<br>（7）</th>
+                    <th style="min-width:90px">备用金<br>（8）</th>
+                    <th class="th-remarks">备注</th>
+                </tr>
+                </thead>
+                <tbody id="tableBody">
+                <tr><td colspan="14" class="empty-data">暂无数据记录</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="sign-line" id="signLine">
+            <span>审核：</span>
+            <span></span>
+            <span></span>
+            <span>出纳：</span>
+        </div>
+    </div>
+</div>
+
+<div class="loading-overlay" id="loadingMask">
+    <div class="spinner"></div>
+    <div style="color: var(--medical-blue); font-weight: 700; font-size: 15px;">数据加载中...</div>
+</div>
+
+<script>
+    // bt0 服务地址: 内网后端服务器IP, 前后端分离部署时只改这一处
+    const API_HOST = "http://168.168.235.209:18081";
+    const API_BASE = API_HOST + "/api/reports";
+    const HOLIDAY_API = API_HOST + "/api/querydatetype/holidayDate";
+
+    // 金额列
+    const MONEY_FIELDS = ["his_advance_payment", "his_medical_income", "report_amount", "previous_temporary_receipt",
+        "holiday_temporary_receipt", "actual_report_amount", "current_temporary_receipt", "actual_cash_amount",
+        "retained_difference", "retained_cash", "petty_cash"];
+    // 汇总行名（合计行的汇总排除它们）
+    const COMPUTED_NAMES = ["合计", "当日暂收款", "日报表数", "合计存款金额", "住院部当日借款", "住院部当日回款",
+        "门诊当日抵扣报表金额", "门诊当日退主病房", "门诊当日退三住院部", "门诊当日借款", "门诊当日回款", "门诊当日实存金额"];
+    // 合并区：当日暂收款行的备用金+备注合并8行，这些行不再渲染后两列
+    const MERGE_SKIP_NAMES = ["日报表数", "合计存款金额", "住院部当日借款", "住院部当日回款",
+        "门诊当日抵扣报表金额", "门诊当日退主病房", "门诊当日退三住院部", "门诊当日借款", "门诊当日回款", "门诊当日实存金额"];
+    // 各列可编辑限制：his_advance_payment 对 合计/当日暂收款/日报表数 不可编；其余金额列仅合计不可编
+    const HOLIDAY_TITLE_MAP = { "0": "节假日暂收款", "1": "当日节假日暂收款", "2": "节假日暂收款汇总" };
+
+    const state = {
+        billDate: fmtDate(new Date()),
+        inpWindow: "0",
+        amt: "0",
+        totalFlag: "0",
+        isHoliday: "0",
+        totalTitle: "门诊现金统计报表",
+        list: [],      // 展示用（含计算行）
+        _list: [],     // 保存用（编辑后同步）
+        changed: new Set(), // "rowIndex_field" 标红
+        loaded: false
+    };
+
+    async function apiRequest(url, bodyData) {
+        // 后端controller不读head, 传空对象即可
+        const requestBody = { head: {}, body: bodyData };
+        const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(requestBody)
+        });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const result = await response.json();
+        if (result.result && result.result.code === "10000") return result;
+        throw new Error((result.result && result.result.sub_msg) || "接口调用失败");
+    }
+
+    function showLoading(show) {
+        document.getElementById("loadingMask").classList.toggle("show", !!show);
+    }
+
+    function showToast(msg, type = "info") {
+        const toast = document.createElement("div");
+        toast.textContent = msg;
+        toast.style.cssText = "position:fixed;bottom:30px;left:50%;transform:translateX(-50%);padding:10px 24px;border-radius:40px;z-index:9999;color:white;";
+        toast.style.backgroundColor = type === "error" ? "#dc2626" : (type === "warning" ? "#f59e0b" : "#2c7a4d");
+        document.body.appendChild(toast);
+        setTimeout(() => toast.remove(), 2800);
+    }
+
+    function fmtMoney(val) {
+        if (val === null || val === undefined || val === "" || isNaN(val)) return "0.00";
+        return parseFloat(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function toNumber(val) {
+        if (val === null || val === undefined || val === "") return 0;
+        const n = parseFloat(String(val).replace(/,/g, ""));
+        return isNaN(n) ? 0 : n;
+    }
+
+    function escapeHtml(str) {
+        if (str === null || str === undefined) return "";
+        return String(str).replace(/[&<>]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[m]));
+    }
+
+    // 本地时区格式化日期, 不用toISOString(UTC会差一天)
+    function fmtDate(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return y + "-" + m + "-" + day;
+    }
+
+    function prevDate(dateStr) {
+        const p = dateStr.split("-");
+        const d = new Date(+p[0], +p[1] - 1, +p[2]);
+        d.setDate(d.getDate() - 1);
+        return fmtDate(d);
+    }
+
+    function isComputedRow(row) {
+        return COMPUTED_NAMES.indexOf(row.operator_name) >= 0;
+    }
+
+    // bt1 公式存取: cell_formula为JSON字符串 {字段名:公式文本}
+    function getCellFormula(row, field) {
+        if (!row.cell_formula) return null;
+        try {
+            const map = JSON.parse(row.cell_formula);
+            return map[field] || null;
+        } catch (e) { return null; }
+    }
+
+    function setCellFormula(row, field, formulaText) {
+        let map = {};
+        if (row.cell_formula) {
+            try { map = JSON.parse(row.cell_formula); } catch (e) { map = {}; }
+        }
+        if (formulaText) map[field] = formulaText; else delete map[field];
+        row.cell_formula = Object.keys(map).length ? JSON.stringify(map) : null;
+    }
+
+    // bt2 Excel式公式求值: 支持单元格引用(C5)、区间SUM(C3:C10)、四则运算
+    const COLUMN_FIELDS = [null, null, "his_advance_payment", "his_medical_income", "report_amount",
+        "previous_temporary_receipt", "holiday_temporary_receipt", "actual_report_amount",
+        "current_temporary_receipt", "actual_cash_amount", "retained_difference", "retained_cash", "petty_cash", null];
+
+    function cellRefValue(colLetter, rowNo) {
+        const colIdx = colLetter.toUpperCase().charCodeAt(0) - 65;
+        const field = COLUMN_FIELDS[colIdx];
+        const row = state.list[rowNo - 1];
+        if (!field || !row) return NaN;
+        return toNumber(row[field]);
+    }
+
+    function evalFormulaText(text) {
+        let expr = String(text).trim();
+        if (expr.startsWith("=")) expr = expr.slice(1);
+        // SUM区间
+        expr = expr.replace(/SUM\(([A-N])(\d+):([A-N])(\d+)\)/gi, function (m, c1, r1, c2, r2) {
+            let sum = 0;
+            const ci1 = c1.toUpperCase().charCodeAt(0) - 65, ci2 = c2.toUpperCase().charCodeAt(0) - 65;
+            for (let ci = Math.min(ci1, ci2); ci <= Math.max(ci1, ci2); ci++) {
+                for (let ri = Math.min(+r1, +r2); ri <= Math.max(+r1, +r2); ri++) {
+                    const v = cellRefValue(String.fromCharCode(65 + ci), ri);
+                    if (!isFinite(v)) return "NaN";
+                    sum += v;
+                }
+            }
+            return String(sum);
+        });
+        // 单元格引用
+        expr = expr.replace(/([A-N])(\d+)/gi, function (m, c, r) {
+            const v = cellRefValue(c, parseInt(r, 10));
+            return isFinite(v) ? String(v) : "NaN";
+        });
+        if (!/^[0-9+\-*/().\s]+$/.test(expr)) return NaN;
+        try { return Function('"use strict";return (' + expr + ')')(); } catch (e) { return NaN; }
+    }
+
+    // bt3 全表重算公式（至多3轮收敛跨行引用；跳过自引用防迭代膨胀）
+    function isSelfReferential(formulaText, rowIdx, field) {
+        const colIdx = COLUMN_FIELDS.indexOf(field);
+        if (colIdx < 0) return false;
+        const ownCol = colIdx, ownRow = rowIdx + 1;
+        const colOf = ch => ch.toUpperCase().charCodeAt(0) - 65;
+        // 展开SUM区间
+        let text = String(formulaText).replace(/SUM\(([A-N])(\d+):([A-N])(\d+)\)/gi, function (m, c1, r1, c2, r2) {
+            const parts = [];
+            for (let ci = Math.min(colOf(c1), colOf(c2)); ci <= Math.max(colOf(c1), colOf(c2)); ci++) {
+                for (let ri = Math.min(+r1, +r2); ri <= Math.max(+r1, +r2); ri++) {
+                    parts.push(String.fromCharCode(65 + ci) + ri);
+                }
+            }
+            return parts.join("+");
+        });
+        const re = /([A-N])(\d+)/gi;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+            if (colOf(m[1]) === ownCol && parseInt(m[2], 10) === ownRow) return true;
+        }
+        return false;
+    }
+
+    function recalcFormulas() {
+        for (let pass = 0; pass < 3; pass++) {
+            let changed = false;
+            state.list.forEach(function (row, rowIdx) {
+                if (!row.cell_formula) return;
+                let map;
+                try { map = JSON.parse(row.cell_formula); } catch (e) { return; }
+                Object.keys(map).forEach(function (field) {
+                    if (isSelfReferential(map[field], rowIdx, field)) return;
+                    const r = evalFormulaText(map[field]);
+                    if (isFinite(r)) {
+                        const v = Math.round(r * 100) / 100;
+                        if (row[field] !== v) { row[field] = v; changed = true; }
+                    }
+                });
+            });
+            if (!changed) break;
+        }
+    }
+
+    // bt4 汇总计算：剔除计算行求和（分转元累加防浮点误差）
+    function calcTotals(list) {
+        const t = {};
+        MONEY_FIELDS.forEach(f => t[f] = 0);
+        list.forEach(r => {
+            if (isComputedRow(r)) return;
+            MONEY_FIELDS.forEach(f => t[f] += Math.round(toNumber(r[f]) * 100));
+        });
+        MONEY_FIELDS.forEach(f => t[f] /= 100);
+        return t;
+    }
+
+    function fillComputedValues(list, totals) {
+        // 口径与后端setSpecialRowsValues一致: 1节假日/3节假日前一天/4月末节假日/5月末非节假日特殊计算 → 当日暂收款取节假日暂收款合计; 其中1/3/4日报表数清零
+        const useHolidayAdvance = ["1", "3", "4", "5"].indexOf(state.isHoliday) >= 0;
+        const zeroDayReport = ["1", "3", "4"].indexOf(state.isHoliday) >= 0;
+        const curTemp = list.find(r => r.operator_name === "当日暂收款");
+        const dayReport = list.find(r => r.operator_name === "日报表数");
+        const deposit = list.find(r => r.operator_name === "合计存款金额");
+        const inpBorrow = list.find(r => r.operator_name === "住院部当日借款");
+        const inpBack = list.find(r => r.operator_name === "住院部当日回款");
+        const outpBorrow = list.find(r => r.operator_name === "门诊当日借款");
+        const outpBack = list.find(r => r.operator_name === "门诊当日回款");
+        const outpReal = list.find(r => r.operator_name === "门诊当日实存金额");
+        const totalRow = list.find(r => r.operator_name === "合计");
+
+        if (totalRow) {
+            MONEY_FIELDS.forEach(f => totalRow[f] = totals[f]);
+        }
+        if (curTemp) {
+            curTemp.his_advance_payment = useHolidayAdvance ? totals.holiday_temporary_receipt : totals.current_temporary_receipt;
+        }
+        if (dayReport) {
+            dayReport.his_advance_payment = zeroDayReport ? 0 : totals.actual_report_amount;
+        }
+        if (deposit) {
+            // 合计存款金额=当日暂收款+日报表数, 与后端setSpecialRowsValues一致
+            deposit.his_advance_payment =
+                toNumber(curTemp && curTemp.his_advance_payment) +
+                toNumber(dayReport && dayReport.his_advance_payment);
+        }
+        if (outpReal) {
+            // bt20 口径与后端setSpecialRowsValues一致: 实存=暂收款+日报表数+回款-借款; 合计存款金额=暂收款+日报表数, 再加会翻倍
+            outpReal.his_advance_payment =
+                toNumber(curTemp && curTemp.his_advance_payment) +
+                toNumber(dayReport && dayReport.his_advance_payment) +
+                toNumber(inpBack && inpBack.his_advance_payment) +
+                toNumber(outpBack && outpBack.his_advance_payment) -
+                toNumber(outpBorrow && outpBorrow.his_advance_payment) -
+                toNumber(inpBorrow && inpBorrow.his_advance_payment);
+        }
+    }
+
+    // bt5 追加计算行（后端未返回合计时）
+    function appendComputedRows(list) {
+        const totals = calcTotals(list);
+        const rows = list.slice();
+        const mk = name => ({
+            serial_no: null, operator_no: name, operator_name: name,
+            his_advance_payment: 0, his_medical_income: 0, his_registration_income: 0,
+            report_amount: 0, previous_temporary_receipt: 0, holiday_temporary_receipt: 0,
+            actual_report_amount: 0, current_temporary_receipt: 0, actual_cash_amount: 0,
+            retained_difference: 0, retained_cash: 0, petty_cash: 0, remarks: ""
+        });
+        const totalRow = mk("合计");
+        MONEY_FIELDS.forEach(f => totalRow[f] = totals[f]);
+        rows.push(totalRow);
+        ["当日暂收款", "日报表数", "合计存款金额", "住院部当日借款", "住院部当日回款",
+            "门诊当日借款", "门诊当日回款", "门诊当日实存金额"].forEach(n => rows.push(mk(n)));
+        fillComputedValues(rows, totals);
+        return rows;
+    }
+
+    // bt6 重算（后端已带计算行时原地更新）
+    function recomputeComputedRows(list) {
+        const rows = list.slice();
+        const totals = calcTotals(rows);
+        fillComputedValues(rows, totals);
+        return rows;
+    }
+
+    async function fetchHoliday() {
+        try {
+            const res = await apiRequest(HOLIDAY_API, {
+                reportdate: prevDate(state.billDate),
+                query_type: "0",
+                total_flag: state.totalFlag,
+                extend_params1: null, extend_params2: null, extend_params3: null
+            });
+            if (res.body) {
+                state.isHoliday = res.body.holiday_type !== undefined && res.body.holiday_type !== null ? String(res.body.holiday_type) : "0";
+                if (res.body.total_title) state.totalTitle = res.body.total_title;
+            }
+        } catch (e) {
+            console.warn("节假日类型查询失败", e);
+        }
+    }
+
+    async function fetchList(refetch) {
+        showLoading(true);
+        try {
+            await fetchHoliday();
+            const res = await apiRequest(API_BASE + "/findbydate", {
+                reportdate: prevDate(state.billDate),
+                inp_window: state.inpWindow,
+                amt: state.amt,
+                total_flag: state.totalFlag,
+                extend_params1: refetch ? "true" : null,
+                extend_params2: null, extend_params3: null
+            });
+            const raw = (res.body && res.body.list) ? res.body.list : [];
+            // 汇总/月初无数据或不符条件: 只给提示不渲染表格
+            state.notice = null;
+            if (state.totalFlag !== "0") {
+                const realRows = raw.filter(r => COMPUTED_NAMES.indexOf(r.operator_name) < 0);
+                if (realRows.length === 0) {
+                    state.notice = "对应日期没有" + (state.totalFlag === "1" ? "汇总" : "月初") + "报表数据";
+                } else if (realRows.length === 1 && realRows[0].operator_name === "当日暂收款" && realRows[0].remarks) {
+                    state.notice = realRows[0].remarks;
+                }
+            }
+            if (state.notice) {
+                state.list = [];
+                state._list = [];
+                state.loaded = true;
+                render();
+                return;
+            }
+            state._list = JSON.parse(JSON.stringify(raw));
+            state.changed = new Set();
+            const hasTotal = raw.some(r => r.operator_name === "合计");
+            state.list = hasTotal ? recomputeComputedRows(raw) : appendComputedRows(raw);
+            recalcFormulas();
+            state.loaded = true;
+            render();
+        } catch (e) {
+            console.error(e);
+            showToast("获取门诊现金数据异常！", "warning");
+            state.list = [];
+            state._list = [];
+            render();
+        } finally {
+            showLoading(false);
+        }
+    }
+
+    function isEditableCell(row, field) {
+        const name = row.operator_name;
+        // bt22 不可输入操作员的HIS两列前端关门(与后端防护口径一致, 后端本就会丢弃改动)
+        if (isHisLocked(row, field)) return false;
+        if (field === "his_advance_payment") {
+            return ["合计", "当日暂收款", "日报表数"].indexOf(name) < 0;
+        }
+        if (field === "petty_cash" || field === "remarks") {
+            if (MERGE_SKIP_NAMES.indexOf(name) >= 0) return false;
+            if (name === "当日暂收款") return false; // 合并大文本在备用金列渲染
+        }
+        if (MONEY_FIELDS.indexOf(field) >= 0) {
+            return name !== "合计";
+        }
+        if (field === "remarks") return !isComputedRow(row);
+        return false;
+    }
+
+    function cellChangedKey(rowIdx, field) { return rowIdx + "_" + field; }
+
+    // bt22 不可输入操作员(input_flag=0)的HIS两列判定: 仅对真实收费员行, 计算行不受影响
+    function isHisLocked(row, field) {
+        return (field === "his_advance_payment" || field === "his_medical_income")
+            && Number(row.input_flag) === 0
+            && COMPUTED_NAMES.indexOf(row.operator_name) < 0;
+    }
+
+    function render() {
+        const tbody = document.getElementById("tableBody");
+        const titleEl = document.getElementById("tableTitle");
+        const noticeEl = document.getElementById("noticeBanner");
+        // 动态汇总标题只渲染在表格大标题行, 页头保持固定菜单名(同旧版)
+        titleEl.textContent = state.totalTitle;
+        titleEl.classList.toggle("total-mode", state.totalFlag === "1");
+        document.getElementById("thHoliday").textContent = HOLIDAY_TITLE_MAP[state.isHoliday] || "节假日暂收款";
+
+        // 汇总/月初不符条件: 提示横幅替代表格
+        const inNotice = !!state.notice;
+        noticeEl.classList.toggle("show", inNotice);
+        if (inNotice) noticeEl.textContent = state.notice;
+        document.getElementById("tableWrapper").style.display = inNotice ? "none" : "";
+        document.getElementById("signLine").style.display = inNotice ? "none" : "";
+
+        if (!state.list.length) {
+            document.getElementById("reportTable").classList.remove("has-remarks");
+            tbody.innerHTML = '<tr><td colspan="14" class="empty-data">' + (state.loaded ? "暂无数据记录" : "请选择日期并点击查询") + '</td></tr>';
+            return;
+        }
+
+        // bt15 备注列: 全表有任一备注数据才放宽
+        const hasRemarks = state.list.some(r => r.remarks && String(r.remarks).trim() !== "");
+        document.getElementById("reportTable").classList.toggle("has-remarks", hasRemarks);
+
+        const html = [];
+        state.list.forEach((row, i) => {
+            const name = row.operator_name;
+            const isTotal = name === "合计";
+            const isMerge = name === "当日暂收款";
+            const skipMerge = MERGE_SKIP_NAMES.indexOf(name) >= 0;
+            const trCls = isTotal ? ' class="row-total"' : (isComputedRow(row) ? ' class="row-computed"' : '');
+
+            html.push("<tr" + trCls + ">");
+            html.push("<td>" + (i + 1) + "</td>");
+            html.push("<td>" + escapeHtml(name) + "</td>");
+
+            // bt14 计算行金额区合并: 这些行只有HIS预交金列有值, 其余金额列全0时合并成一格(仍可双击编辑/公式)
+            const mergeMoney = isComputedRow(row) && !isTotal &&
+                MONEY_FIELDS.filter(f => f !== "his_advance_payment").every(f => !toNumber(row[f]));
+            if (mergeMoney) {
+                const mVal = row.his_advance_payment;
+                const mChanged = state.changed.has(cellChangedKey(i, "his_advance_payment"));
+                const mNeg = toNumber(mVal) < 0 ? " neg" : "";
+                const mFormula = getCellFormula(row, "his_advance_payment") || "";
+                // bt17 整行合并td在跳列行是末格, 会被td:last-child规则去掉右边框(合并大格左边线丢失), 补merge-edge
+                const mEdge = skipMerge ? ' class="merge-edge"' : "";
+                if (isEditableCell(row, "his_advance_payment")) {
+                    html.push('<td colspan="10"' + mEdge + '><div class="cell-money' + mNeg + (mChanged ? " cell-changed" : "") + '" data-row="' + i + '" data-field="his_advance_payment"' +
+                        (mFormula ? ' title="' + escapeHtml(mFormula) + '"' : "") + '>' + fmtMoney(mVal) + "</div></td>");
+                } else {
+                    html.push('<td colspan="10"' + mEdge + '><span class="' + (mNeg + (mChanged ? " cell-changed" : "")).trim() + '">' + fmtMoney(mVal) + "</span></td>");
+                }
+            } else {
+                MONEY_FIELDS.forEach(field => {
+                    if (field === "petty_cash") return; // 备用金列单独处理
+                    const val = row[field];
+                    const changed = state.changed.has(cellChangedKey(i, field));
+                    const negCls = toNumber(val) < 0 ? " neg" : "";
+                    const editCls = changed ? " cell-changed" : "";
+                    const edgeCls = (skipMerge && field === "retained_cash") ? ' class="merge-edge"' : "";
+                    if (isEditableCell(row, field)) {
+                        const formulaTip = getCellFormula(row, field) || "";
+                        html.push('<td' + edgeCls + '><div class="cell-money' + negCls + editCls + '" data-row="' + i + '" data-field="' + field + '"' +
+                            (formulaTip ? ' title="' + escapeHtml(formulaTip) + '"' : "") + '>' + fmtMoney(val) + "</div></td>");
+                    } else {
+                        // bt22 不可输入操作员的HIS两列加置灰样式
+                        const lockCls = isHisLocked(row, field) ? ' class="cell-locked"' : "";
+                        html.push('<td' + (edgeCls || lockCls) + '><span class="' + (negCls + editCls).trim() + '">' + fmtMoney(val) + "</span></td>");
+                    }
+                });
+            }
+
+            if (isMerge) {
+                // bt7 当日暂收款行: 备用金+备注合并, 覆盖其后连续跳列行, 内容即备注大文本
+                let span = 1;
+                for (let j = i + 1; j < state.list.length && MERGE_SKIP_NAMES.indexOf(state.list[j].operator_name) >= 0; j++) span++;
+                const changed = state.changed.has(cellChangedKey(i, "remarks"));
+                html.push('<td rowspan="' + span + '" colspan="2" class="merge-cell"' + (changed ? ' style="background:#fdf6ec"' : "") + '>' +
+                    '<div class="merge-remarks' + (changed ? " cell-changed" : "") + '" data-row="' + i + '" data-field="merge_remarks">' +
+                    escapeHtml(row.remarks || "") + "</div></td>");
+            } else if (!skipMerge) {
+                const petty = row.petty_cash;
+                const changed = state.changed.has(cellChangedKey(i, "petty_cash"));
+                const pNeg = toNumber(petty) < 0 ? " neg" : "";
+                if (isEditableCell(row, "petty_cash")) {
+                    html.push('<td><div class="cell-money' + pNeg + (changed ? " cell-changed" : "") + '" data-row="' + i + '" data-field="petty_cash">' + fmtMoney(petty) + "</div></td>");
+                } else {
+                    html.push('<td><span class="' + (pNeg + (changed ? " cell-changed" : "")).trim() + '">' + fmtMoney(petty) + "</span></td>");
+                }
+                const remarks = row.remarks;
+                const rChanged = state.changed.has(cellChangedKey(i, "remarks"));
+                if (isEditableCell(row, "remarks")) {
+                    html.push('<td><div class="cell-money' + (rChanged ? " cell-changed" : "") + '" data-row="' + i + '" data-field="remarks">' + escapeHtml(remarks || "") + "</div></td>");
+                } else {
+                    html.push('<td class="cell-remarks">' + escapeHtml(remarks || "") + "</td>");
+                }
+            }
+            html.push("</tr>");
+        });
+        tbody.innerHTML = html.join("");
+    }
+
+    function bindEditEvents() {
+        document.getElementById("tableBody").addEventListener("dblclick", function (e) {
+            const cell = e.target.closest(".cell-money, .merge-remarks");
+            if (!cell || cell.querySelector("input,textarea")) return;
+            const rowIdx = parseInt(cell.dataset.row, 10);
+            const field = cell.dataset.field;
+            const row = state.list[rowIdx];
+            if (!row) return;
+
+            if (field === "merge_remarks") {
+                const ta = document.createElement("textarea");
+                ta.className = "cell-edit-textarea";
+                ta.value = row.remarks || "";
+                ta.style.minHeight = "280px";
+                cell.textContent = "";
+                cell.appendChild(ta);
+                ta.focus();
+                ta.onblur = function () {
+                    row.remarks = ta.value;
+                    applyEdit(rowIdx, "remarks");
+                };
+                ta.onkeydown = function (ev) { if (ev.key === "Escape") render(); };
+            } else if (field === "remarks") {
+                const ta = document.createElement("textarea");
+                ta.className = "cell-edit-textarea";
+                ta.rows = 3;
+                ta.value = row.remarks || "";
+                cell.textContent = "";
+                cell.appendChild(ta);
+                ta.focus();
+                ta.onblur = function () {
+                    row.remarks = ta.value;
+                    applyEdit(rowIdx, "remarks");
+                };
+                ta.onkeydown = function (ev) { if (ev.key === "Escape") render(); };
+            } else {
+                const input = document.createElement("input");
+                input.className = "cell-edit-input";
+                input.placeholder = "支持 =100-50 或 =C5-D5";
+                input.value = getCellFormula(row, field) || toNumber(row[field]);
+                cell.textContent = "";
+                cell.appendChild(input);
+                input.focus();
+                input.select();
+                input.onblur = function () {
+                    finishMoneyEdit(row, rowIdx, field, input.value);
+                };
+                input.onkeydown = function (ev) { if (ev.key === "Enter") input.blur(); };
+            }
+        });
+    }
+
+    // bt8 金额编辑落值: =开头按公式算, 公式文本留存cell_formula
+    function finishMoneyEdit(row, rowIdx, field, rawValue) {
+        rawValue = String(rawValue).trim();
+        if (rawValue.startsWith("=") || rawValue.startsWith("＝")) {
+            const normalized = "=" + rawValue.slice(1).trim();
+            if (isSelfReferential(normalized, rowIdx, field)) {
+                showToast("公式引用了单元格自身，无法计算", "warning");
+                render();
+                return;
+            }
+            const result = evalFormulaText(normalized);
+            if (!isFinite(result)) {
+                showToast("公式无法计算，支持如 =100-200 或 =C5-D5", "warning");
+                render();
+                return;
+            }
+            row[field] = Math.round(result * 100) / 100;
+            setCellFormula(row, field, normalized);
+        } else {
+            row[field] = toNumber(rawValue);
+            setCellFormula(row, field, null);
+        }
+        applyEdit(rowIdx, field);
+    }
+
+    // bt9 编辑后重算公式与汇总并标红
+    function applyEdit(rowIdx, field) {
+        state.changed.add(cellChangedKey(rowIdx, field));
+        recalcFormulas();
+        const totals = calcTotals(state.list);
+        fillComputedValues(state.list, totals);
+        state._list = JSON.parse(JSON.stringify(state.list));
+        render();
+    }
+
+    async function saveTable() {
+        if (!state._list.length) { showToast("暂无可保存的数据", "warning"); return; }
+        const list = JSON.parse(JSON.stringify(state._list));
+        list.forEach((r, i) => r.id = i + 1);
+        showLoading(true);
+        try {
+            await apiRequest(API_BASE + "/insert", { list: list, total_flag: state.totalFlag });
+            showToast("保存信息成功!");
+            await fetchList(false);
+        } catch (e) {
+            console.error(e);
+            showToast("保存信息异常!", "error");
+        } finally {
+            showLoading(false);
+        }
+    }
+
+    function exportExcel() {
+        const srcTable = document.getElementById("reportTable");
+        const table = srcTable.cloneNode(true);
+        table.querySelectorAll("input,textarea").forEach(el => {
+            const v = el.value;
+            const div = document.createElement("div");
+            div.textContent = v;
+            el.parentNode.replaceChild(div, el);
+        });
+        // bt11 导出按界面还原: 样式逐格内联(Excel/WPS不认页面样式), 备注换行转<br>; 合并大格保持折行
+        table.querySelectorAll(".merge-remarks, .cell-money[data-field='remarks']").forEach(d => {
+            d.innerHTML = escapeHtml(d.textContent).replace(/\n/g, "<br>");
+        });
+        table.style.borderCollapse = "collapse";
+        table.style.fontFamily = "宋体, SimSun, serif";
+        table.querySelectorAll("th,td").forEach(c => {
+            c.style.border = "1px solid #000";
+            c.style.padding = "4px";
+            c.style.textAlign = "center";
+            c.style.fontSize = "12pt";
+            c.style.whiteSpace = "nowrap";
+        });
+        table.querySelectorAll("td.merge-cell").forEach(c => { c.style.whiteSpace = "normal"; });
+        // 列宽按界面实际渲染宽度写死, 导出与界面一致(备注列无数据时窄、有数据随内容宽)
+        const headCells = table.querySelectorAll("thead tr:nth-child(2) th");
+        const liveCells = srcTable.querySelectorAll("thead tr:nth-child(2) th");
+        headCells.forEach((th, i) => { if (liveCells[i]) th.style.width = liveCells[i].offsetWidth + "px"; });
+        // 行底色/表头底色/大标题/备注左对齐 还原界面观感
+        table.querySelectorAll("thead th").forEach(c => {
+            if (!c.classList.contains("table-main-title")) c.style.background = "#f8fafc";
+        });
+        table.querySelectorAll("tr.row-total td").forEach(c => { c.style.background = "#eef4f8"; });
+        table.querySelectorAll("tr.row-computed td").forEach(c => { c.style.background = "#fdf6ec"; });
+        const title = table.querySelector(".t-title");
+        if (title) {
+            title.style.fontSize = "16pt";
+            title.style.fontWeight = "bold";
+            title.style.letterSpacing = "2px";
+            if (title.classList.contains("total-mode")) title.style.color = "#e64545";
+        }
+        table.querySelectorAll(".merge-remarks, td.cell-remarks").forEach(d => { d.style.textAlign = "left"; });
+        // 负金额红字还原
+        table.querySelectorAll(".neg").forEach(d => { d.style.color = "#e64545"; });
+        // 审核/出纳签字行一并导出
+        const sign = document.getElementById("signLine").cloneNode(true);
+        sign.style.cssText = "padding:12px 10px 2px;font-size:14pt;font-weight:bold;";
+        const html = '<html><head><meta charset="UTF-8"></head><body>' + table.outerHTML + sign.outerHTML + "</body></html>";
+        const blob = new Blob(["﻿" + html], { type: "application/vnd.ms-excel" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = state.billDate + " 门诊现金总统计报表.xls";
+        a.click();
+        URL.revokeObjectURL(a.href);
+    }
+
+    // bt12 打印自适应A4: 宽压进190mm一页; 高度不足两页时把富余均摊成行距填满第二页, 超两页才整体缩小; 打完还原
+    function fitToA4() {
+        const card = document.querySelector(".table-card");
+        const table = document.getElementById("reportTable");
+        // bt19 先还原上一次的zoom与填充行距, 防止取消打印后基于已缩放尺寸反复叠加
+        card.style.zoom = "";
+        table.style.setProperty("--fill-pad", "0px");
+        if (!table.offsetParent) { return; }
+        const mm = 96 / 25.4;
+        const pageW = 190 * mm, twoPages = 2 * 277 * mm;
+        const theadH = table.tHead ? table.tHead.offsetHeight : 0;
+        const nRows = (table.tBodies[0] ? table.tBodies[0].rows.length : 0) + 2;
+        // 屏幕→打印高度修正: 打印padding td行各+8px/th行+12px, thead第二页重复一次
+        let h = table.offsetHeight + document.getElementById("signLine").offsetHeight + 16
+            + (nRows - 2) * 8 + 12 + theadH;
+        const zoom = Math.min(pageW / table.offsetWidth, 1);
+        // 不足两页: 富余均摊为上下行距, 单侧打印态最多+28px; 目标97%防末行被挤到第三页
+        const spare = twoPages * 0.97 / zoom - h;
+        if (spare > 0) {
+            const extra = Math.min(spare / nRows / 2, 28 / zoom);
+            table.style.setProperty("--fill-pad", extra.toFixed(1) + "px");
+            h += extra * 2 * nRows;
+        }
+        card.style.zoom = Math.min(zoom, twoPages * 0.98 / h);
+    }
+
+    function resetPrintFit() {
+        document.querySelector(".table-card").style.zoom = "";
+        document.getElementById("reportTable").style.setProperty("--fill-pad", "0px");
+    }
+
+    function bindGroup(id, onChange) {
+        const group = document.getElementById(id);
+        group.addEventListener("click", function (e) {
+            const btn = e.target.closest(".btn-option");
+            if (!btn) return;
+            group.querySelectorAll(".btn-option").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            onChange(btn.dataset.val);
+        });
+    }
+
+    function init() {
+        document.getElementById("billDate").value = state.billDate;
+
+        bindGroup("inpWindowGroup", v => state.inpWindow = v);
+        bindGroup("amtGroup", v => state.amt = v);
+        bindGroup("totalFlagGroup", v => {
+            state.totalFlag = v;
+            state.totalTitle = "门诊现金统计报表";
+        });
+
+        document.getElementById("billDate").addEventListener("change", function () {
+            if (this.value) state.billDate = this.value;
+        });
+        document.getElementById("btnSearch").addEventListener("click", () => fetchList(false));
+        document.getElementById("btnReFetch").addEventListener("click", () => fetchList(true));
+        document.getElementById("btnSave").addEventListener("click", saveTable);
+        document.getElementById("btnPrint").addEventListener("click", function () {
+            fitToA4();
+            window.print();
+            // bt19 print()返回(含点取消)即还原, 不依赖afterprint事件(取消时部分浏览器不触发)
+            resetPrintFit();
+        });
+        window.addEventListener("afterprint", resetPrintFit);
+        document.getElementById("btnExport").addEventListener("click", exportExcel);
+
+        bindEditEvents();
+    }
+
+    init();
+</script>
+<script>
+// ===== 本地mock预览: 45收费员+9计算行=54行, 仅本地看打印效果, 勿同步内网 =====
+(function () {
+    const SURNAMES = "王李张刘陈杨黄赵周吴徐孙马朱胡郭何林罗郑".split("");
+    const GIVEN = ["芳","静","敏","磊","军","洋","娟","涛","明","超","秀兰","霞","平","刚","桂英","文杰","志强","雪梅","建国","春燕"];
+    function mockMoney(seed, base) {
+        const v = Math.abs((Math.sin(seed * 127.1) * 43758.5453) % 1);
+        return (v * base + base * 0.1).toFixed(2);
+    }
+    const rows = [];
+    for (let i = 0; i < 45; i++) {
+        rows.push({
+            serial_no: i + 1,
+            operator_no: "OP" + (100 + i),
+            operator_name: SURNAMES[i % 20] + GIVEN[(i * 7 + 3) % 20],
+            input_flag: i % 7 === 0 ? 0 : 1,
+            his_advance_payment: mockMoney(i + 1, 3000),
+            his_medical_income: mockMoney(i + 2, 5000),
+            his_registration_income: 0,
+            report_amount: mockMoney(i + 3, 4000),
+            previous_temporary_receipt: mockMoney(i + 4, 800),
+            holiday_temporary_receipt: 0,
+            actual_report_amount: mockMoney(i + 5, 4200),
+            current_temporary_receipt: mockMoney(i + 6, 900),
+            actual_cash_amount: mockMoney(i + 7, 4600),
+            retained_difference: "0.00",
+            retained_cash: mockMoney(i + 8, 200),
+            petty_cash: mockMoney(i + 9, 500),
+            remarks: i === 3 ? "含退号2笔" : (i === 11 ? "POS机故障已报修" : ""),
+            cell_formula: null
+        });
+    }
+    apiRequest = async function (url) {
+        if (url === HOLIDAY_API) return { result: { code: "10000" }, body: { holiday_type: "0" } };
+        return { result: { code: "10000" }, body: { list: JSON.parse(JSON.stringify(rows)) } };
+    };
+    (async function () {
+        await fetchList(false);
+        const zjr = state.list.find(r => r.operator_name === "当日暂收款");
+        if (zjr) {
+            zjr.remarks = "1. 上午现金已全部清点入库；\n2. 3号窗口备用金差异50元待明日核对；\n3. 节假日暂收款已于昨日上缴财务。";
+            render();
+        }
+        if (location.hash === "#autofit") fitToA4();
+    })();
+})();
+</script>
+</body>
+</html>

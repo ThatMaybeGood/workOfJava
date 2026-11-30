@@ -276,8 +276,8 @@
             .data-table { font-size: 12px; border-collapse: collapse; border: 2px solid #333;
                 -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .data-table th, .data-table td { border: 1px solid #333 !important; }
-            /* bt19 打印行距放宽: 行更高更舒展, 两页分布均匀且第二页承载更多 */
-            .data-table th, .data-table td { padding: 10px 6px; }
+            /* bt19 打印行距: --fill-pad由fitToA4按两页富余高度动态均摊, 让第二页排满不留大白 */
+            .data-table th, .data-table td { padding: calc(10px + var(--fill-pad, 0px)) 6px; }
             .cell-money, .merge-remarks { cursor: default; }
         }
     </style>
@@ -990,17 +990,35 @@
         URL.revokeObjectURL(a.href);
     }
 
-    // bt12 打印自适应A4: 按内容宽高算出zoom压到至多两张A4(宽190mm, 高2x277mm可打印区), 打完还原
+    // bt12 打印自适应A4: 宽压进190mm一页; 高度不足两页时把富余均摊成行距填满第二页, 超两页才整体缩小; 打完还原
     function fitToA4() {
         const card = document.querySelector(".table-card");
         const table = document.getElementById("reportTable");
-        // bt19 先还原再上一次的zoom, 防止取消打印后基于已缩放尺寸反复叠加缩小
+        // bt19 先还原上一次的zoom与填充行距, 防止取消打印后基于已缩放尺寸反复叠加
         card.style.zoom = "";
+        table.style.setProperty("--fill-pad", "0px");
         if (!table.offsetParent) { return; }
         const mm = 96 / 25.4;
-        const w = table.offsetWidth;
-        const h = table.offsetHeight + document.getElementById("signLine").offsetHeight + 16;
-        card.style.zoom = Math.min(190 * mm / w, 2 * 277 * mm / h, 1);
+        const pageW = 190 * mm, twoPages = 2 * 277 * mm;
+        const theadH = table.tHead ? table.tHead.offsetHeight : 0;
+        const nRows = (table.tBodies[0] ? table.tBodies[0].rows.length : 0) + 2;
+        // 屏幕→打印高度修正: 打印padding td行各+8px/th行+12px, thead第二页重复一次
+        let h = table.offsetHeight + document.getElementById("signLine").offsetHeight + 16
+            + (nRows - 2) * 8 + 12 + theadH;
+        const zoom = Math.min(pageW / table.offsetWidth, 1);
+        // 不足两页: 富余均摊为上下行距, 单侧打印态最多+28px; 目标97%防末行被挤到第三页
+        const spare = twoPages * 0.97 / zoom - h;
+        if (spare > 0) {
+            const extra = Math.min(spare / nRows / 2, 28 / zoom);
+            table.style.setProperty("--fill-pad", extra.toFixed(1) + "px");
+            h += extra * 2 * nRows;
+        }
+        card.style.zoom = Math.min(zoom, twoPages * 0.98 / h);
+    }
+
+    function resetPrintFit() {
+        document.querySelector(".table-card").style.zoom = "";
+        document.getElementById("reportTable").style.setProperty("--fill-pad", "0px");
     }
 
     function bindGroup(id, onChange) {
@@ -1034,11 +1052,9 @@
             fitToA4();
             window.print();
             // bt19 print()返回(含点取消)即还原, 不依赖afterprint事件(取消时部分浏览器不触发)
-            document.querySelector(".table-card").style.zoom = "";
+            resetPrintFit();
         });
-        window.addEventListener("afterprint", function () {
-            document.querySelector(".table-card").style.zoom = "";
-        });
+        window.addEventListener("afterprint", resetPrintFit);
         document.getElementById("btnExport").addEventListener("click", exportExcel);
 
         bindEditEvents();
