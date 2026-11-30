@@ -3,15 +3,62 @@
 <mapper namespace="com.reports.mapper.NoShowMapper">
 
     <!-- ============================================================ -->
-    <!-- 爽约退号全度量·一次查询出全部度量(源表直查TR_OUTP_FIN_CLINIC_MASTER/MOP_QUEUE, 不再读宽表) -->
-    <!-- 归期: 总挂号/爽约情况二按就诊日(stat_date), 退号按退号日(returned_date,走IDX_TR_CLINIC_RET索引), 爽约情况一按queue就诊日 -->
+    <!-- 爽约退号全度量: 2026-11-30起读中间表TR_OUTP_NO_SHOW_REFUND_DAY(HIS每日抽取, DDL/抽取模板见docs/ddl/07) -->
+    <!-- DEPT_CODE='#'为爽约情况一合计行(预约未到诊无科室), 读回转NULL保持"只进合计"语义; 输出列与原直查完全一致 -->
+    <!-- ============================================================ -->
+    <select id="queryMeasureRange" resultType="map">
+        SELECT stat_date AS "statDay", -- 统计日期
+               CASE WHEN dept_code = '#' THEN NULL ELSE dept_code END AS "deptCode", -- 科室编码('#'转NULL)
+               dept_name AS "deptName", -- 科室名称(抽取方补入, 可空; 空则服务层回退TR_DEPT_DICT)
+               total_guahao AS "totalGuahao", -- 总挂号量
+               tui_hao_shu AS "tuiHaoShu", -- 退号数
+               tui_hao_zi_zhu_ji AS "tuiHaoZiZhuJi", -- 退号-自助机
+               tui_hao_chuang_kou AS "tuiHaoChuangKou", -- 退号-窗口
+               tui_hao_chong_qing AS "tuiHaoChongqing", -- 退号-重庆
+               tui_hao_si_chuan AS "tuiHaoSichuan", -- 退号-四川
+               tui_hao_gui_zhou AS "tuiHaoGuizhou", -- 退号-贵州
+               tui_hao_yun_nan AS "tuiHaoYunnan", -- 退号-云南
+               tui_hao_qi_ta AS "tuiHaoQiTa", -- 退号-其他
+               tui_hao_age_0_14 AS "tuiHaoAge0_14", -- 退号-0至14岁
+               tui_hao_age_15_19 AS "tuiHaoAge15_19", -- 退号-15至19岁
+               tui_hao_age_20_29 AS "tuiHaoAge20_29", -- 退号-20至29岁
+               tui_hao_age_30_39 AS "tuiHaoAge30_39", -- 退号-30至39岁
+               tui_hao_age_40_49 AS "tuiHaoAge40_49", -- 退号-40至49岁
+               tui_hao_age_50_59 AS "tuiHaoAge50_59", -- 退号-50至59岁
+               tui_hao_age_60_69 AS "tuiHaoAge60_69", -- 退号-60至69岁
+               tui_hao_age_70_79 AS "tuiHaoAge70_79", -- 退号-70至79岁
+               tui_hao_age_80_89 AS "tuiHaoAge80_89", -- 退号-80至89岁
+               tui_hao_age_90_up AS "tuiHaoAge90Up", -- 退号-90岁及以上
+               shuang_yue_shu AS "shuangYueShu", -- 爽约数
+               shuang_yue_chong_qing AS "shuangYueChongqing", -- 爽约-重庆
+               shuang_yue_si_chuan AS "shuangYueSichuan", -- 爽约-四川
+               shuang_yue_gui_zhou AS "shuangYueGuizhou", -- 爽约-贵州
+               shuang_yue_yun_nan AS "shuangYueYunnan", -- 爽约-云南
+               shuang_yue_qi_ta AS "shuangYueQiTa", -- 爽约-其他
+               shuang_yue_age_0_14 AS "shuangYueAge0_14", -- 爽约-0至14岁
+               shuang_yue_age_15_19 AS "shuangYueAge15_19", -- 爽约-15至19岁
+               shuang_yue_age_20_29 AS "shuangYueAge20_29", -- 爽约-20至29岁
+               shuang_yue_age_30_39 AS "shuangYueAge30_39", -- 爽约-30至39岁
+               shuang_yue_age_40_49 AS "shuangYueAge40_49", -- 爽约-40至49岁
+               shuang_yue_age_50_59 AS "shuangYueAge50_59", -- 爽约-50至59岁
+               shuang_yue_age_60_69 AS "shuangYueAge60_69", -- 爽约-60至69岁
+               shuang_yue_age_70_79 AS "shuangYueAge70_79", -- 爽约-70至79岁
+               shuang_yue_age_80_89 AS "shuangYueAge80_89", -- 爽约-80至89岁
+               shuang_yue_age_90_up AS "shuangYueAge90Up" -- 爽约-90岁及以上
+        FROM TR_OUTP_NO_SHOW_REFUND_DAY
+        WHERE stat_date BETWEEN #{startDate} AND #{endDate}
+        ORDER BY stat_date, dept_code
+    </select>
+
+    <!-- ============================================================ -->
+    <!-- [回退保留·已停用] 爽约退号全度量·源表直查TR_OUTP_FIN_CLINIC_MASTER/MOP_QUEUE -->
+    <!-- 归期: 总挂号/爽约情况二按就诊日(stat_date), 退号按就诊日归期(stat_date过滤+IS_RETURN_TYPE=1), 爽约情况一按queue就诊日 -->
     <!-- 口径: 爽约=情况一(预约queue未到诊,限appoints_indicator=1,科室NULL) -->
     <!-- +情况二(registration_status<=1), 两种情况各自按身份证去重(COUNT DISTINCT), 同一人同一天两边各计一次为既有口径; -->
     <!-- 年龄=归期日年-身份证出生年,证件<15位不计 -->
     <!-- 结构: 三个分支各扫一次(就诊日/退号日/queue), 列数37对齐 -->
-    <!-- 性能: 服务层10min缓存(按区间), 区间只算一次; 抽取需按日覆盖(同一就诊号单一快照,否则重复计数) -->
     <!-- ============================================================ -->
-    <select id="queryMeasureRange" resultType="map">
+    <select id="queryMeasureRangeDirect" resultType="map">
         SELECT stat_day AS "statDay", -- 统计日期
                dept_code AS "deptCode", -- 科室编码
                SUM(total_guahao) AS "totalGuahao", -- 总挂号量
@@ -83,7 +130,7 @@
             GROUP BY TRUNC(c.stat_date), c.dept_code
             UNION ALL
             -- B. 退号日扫描: 退号全维度(数/渠道/属地/年龄, 归期=returned_date)
-            SELECT TRUNC(c.returned_date) AS stat_day, -- 统计日期(退号日)
+            SELECT TRUNC(c.stat_date) AS stat_day, -- 统计日期(退号日)
                    c.dept_code, -- 科室编码
                    0 AS total_guahao, -- 总挂号量(占位)
                    COUNT(1) AS tui_hao_shu, -- 退号数
@@ -113,6 +160,7 @@
                    0 AS shuang_yue_age_90_up -- 爽约-90岁及以上(占位)
             FROM TR_OUTP_FIN_CLINIC_MASTER c
             WHERE c.stat_date BETWEEN #{startDate} AND #{endDate}
+            AND IS_RETURN_TYPE = 1
             GROUP BY TRUNC(c.stat_date), c.dept_code
             UNION ALL
             -- C. 爽约情况一: 预约了未到诊(queue当日预约行关联不上挂号记录), 科室NULL只进合计

@@ -307,7 +307,7 @@ public class OutpatientNoShowServiceImpl implements OutpatientNoShowService {
                     continue;
                 }
                 String code = String.valueOf(dc);
-                String name = nameByCode.get(code);
+                String name = resolveDeptName(row, code, nameByCode);
                 if (name == null) {
                     continue;
                 }
@@ -382,7 +382,7 @@ public class OutpatientNoShowServiceImpl implements OutpatientNoShowService {
                 continue;
             }
             String code = String.valueOf(dc);
-            String name = nameByCode.get(code);
+            String name = resolveDeptName(row, code, nameByCode);
             if (name == null) {
                 continue;
             }
@@ -399,6 +399,15 @@ public class OutpatientNoShowServiceImpl implements OutpatientNoShowService {
 
     private double toDouble(Object v) {
         return v == null ? 0.0 : ((Number) v).doubleValue();
+    }
+
+    /** 科室名解析: 优先中间表自带deptName, 空回退TR_DEPT_DICT; 都无名返回null(同INNER JOIN丢弃) */
+    private static String resolveDeptName(Map<String, Object> row, String code, Map<String, String> nameByCode) {
+        Object n = row.get("deptName");
+        if (n != null && !String.valueOf(n).trim().isEmpty()) {
+            return String.valueOf(n);
+        }
+        return nameByCode.get(code);
     }
 
     /** 百分比: 与原SQL ROUND(x/NULLIF(sum,0)*100,2)||'%' 一致(分母0给0%) */
