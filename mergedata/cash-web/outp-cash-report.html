@@ -280,6 +280,8 @@
             .data-table { font-size: calc(12px + var(--fill-font, 0px)); }
             .data-table th, .data-table td { padding: calc(10px + var(--fill-pad, 0px)) 6px; }
             .sign-line { font-size: calc(14px + var(--fill-font, 0px)); }
+            .table-main-title .t-title { font-size: calc(20px + var(--fill-font, 0px) * 1.7); } /* 大标题按1.7倍比例跟随(20/12) */
+            .cell-edit-input, .cell-edit-textarea { font-size: inherit; } /* 兜底: 编辑中直接打印不缩字 */
             .cell-money, .merge-remarks { cursor: default; }
         }
     </style>
