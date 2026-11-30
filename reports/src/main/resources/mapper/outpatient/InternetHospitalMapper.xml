@@ -41,7 +41,7 @@
             JOIN public_order_master om ON ro.order_id = om.order_id
             WHERE ro.out_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
               AND ro.out_date &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
-              AND ro.order_status != 5
+              AND ro.order_status not in(1)
         ) v,
         (
             SELECT
@@ -125,6 +125,7 @@
             JOIN public_order_master om ON ro.order_id = om.order_id
             WHERE ro.out_date &gt;= TO_DATE(#{lastStartDate}, 'YYYY-MM-DD')
               AND ro.out_date &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
+              AND ro.order_status not in(1)
             UNION ALL
             -- 2 净接诊量（不含退号）：同门诊量口径，排除order_status=5退号
             SELECT
@@ -137,7 +138,7 @@
             JOIN public_order_master om ON ro.order_id = om.order_id
             WHERE ro.out_date &gt;= TO_DATE(#{lastStartDate}, 'YYYY-MM-DD')
               AND ro.out_date &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
-              AND ro.order_status != 5
+              AND ro.order_status not in(1,4,5)  --1是无效的  4和5是退号的
             UNION ALL
             -- 3 病历书写量:oupt_case_master全医生计数
             SELECT

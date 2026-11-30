@@ -95,9 +95,7 @@ public class OutpatientForecastServiceImpl implements OutpatientForecastService 
     }
 
     private String fcKey(OutpatientForecastRequest request) {
-        String dc = request.getDeptCode() == null ? "" : request.getDeptCode().trim();
-        String dn = request.getDeptName() == null ? "" : request.getDeptName().trim();
-        return dc + "|" + dn;
+        return request.getDeptCode() == null ? "" : request.getDeptCode().trim();
     }
 
     private List<DailyForecast> calcDailyForecastCached(OutpatientForecastRequest request) {
@@ -156,7 +154,7 @@ public class OutpatientForecastServiceImpl implements OutpatientForecastService 
             LocalDate today = LocalDate.now();
             List<ForecastDayRow> rows = forecastMapper.queryDailyVolumeRange(
                     sqlDay(toDate(LocalDate.of(today.getYear() - 2, 1, 1))), sqlDay(toDate(today.minusDays(1))),
-                    request.getDeptCode(), request.getDeptName());
+                    request.getDeptCode());
             Map<String, Double> vol = new HashMap<>();
             for (ForecastDayRow r : nvlList(rows)) {
                 if (r.getDd() != null) {

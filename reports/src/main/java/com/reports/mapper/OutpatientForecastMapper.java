@@ -15,5 +15,5 @@ public interface OutpatientForecastMapper {
 
     /** 门诊量按日聚合(就诊日归期, 含科室过滤): 前年1-1~昨天一次查全, 近30天/去年同期窗口/去年逐日全在Java内取 */
     List<ForecastDayRow> queryDailyVolumeRange(@Param("startDate") java.sql.Date startDate, @Param("endDate") java.sql.Date endDate,
-                                               @Param("deptCode") String deptCode, @Param("deptName") String deptName);
+                                               @Param("deptCode") String deptCode);
 }
