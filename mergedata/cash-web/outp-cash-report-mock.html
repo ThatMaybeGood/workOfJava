@@ -276,8 +276,10 @@
             .data-table { font-size: 12px; border-collapse: collapse; border: 2px solid #333;
                 -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .data-table th, .data-table td { border: 1px solid #333 !important; }
-            /* bt19 打印行距: --fill-pad由fitToA4按两页富余高度动态均摊, 让第二页排满不留大白 */
+            /* bt19 打印行距+字号: --fill-pad/--fill-font由fitToA4按两页富余高度动态均摊(设在card上, 表格与签字行共同继承), 第二页留约1/4~1/5空白, 字号随行距同步放大 */
+            .data-table { font-size: calc(12px + var(--fill-font, 0px)); }
             .data-table th, .data-table td { padding: calc(10px + var(--fill-pad, 0px)) 6px; }
+            .sign-line { font-size: calc(14px + var(--fill-font, 0px)); }
             .cell-money, .merge-remarks { cursor: default; }
         }
     </style>
@@ -990,35 +992,40 @@
         URL.revokeObjectURL(a.href);
     }
 
-    // bt12 打印自适应A4: 宽压进190mm一页; 高度不足两页时把富余均摊成行距填满第二页, 超两页才整体缩小; 打完还原
+    // bt12 打印自适应A4: 宽压进190mm一页; 高度不足目标时把富余均摊成行距并同步放大字号, 第二页留约1/5空白; 超两页才整体缩小; 打完还原
     function fitToA4() {
         const card = document.querySelector(".table-card");
         const table = document.getElementById("reportTable");
-        // bt19 先还原上一次的zoom与填充行距, 防止取消打印后基于已缩放尺寸反复叠加
+        // bt19 先还原上一次的zoom与填充行距/字号(设在card上), 防止取消打印后基于已缩放尺寸反复叠加
         card.style.zoom = "";
-        table.style.setProperty("--fill-pad", "0px");
+        card.style.setProperty("--fill-pad", "0px");
+        card.style.setProperty("--fill-font", "0px");
         if (!table.offsetParent) { return; }
         const mm = 96 / 25.4;
         const pageW = 190 * mm, twoPages = 2 * 277 * mm;
         const theadH = table.tHead ? table.tHead.offsetHeight : 0;
         const nRows = (table.tBodies[0] ? table.tBodies[0].rows.length : 0) + 2;
-        // 屏幕→打印高度修正: 打印padding td行各+8px/th行+12px, thead第二页重复一次
+        // 屏幕→打印高度修正: 打印padding td行各+7px/th行+3px(已抵字体13→12px差), thead第二页重复一次
         let h = table.offsetHeight + document.getElementById("signLine").offsetHeight + 16
-            + (nRows - 2) * 8 + 12 + theadH;
+            + (nRows - 2) * 7 + 3 + theadH;
         const zoom = Math.min(pageW / table.offsetWidth, 1);
-        // 不足两页: 富余均摊为上下行距, 单侧打印态最多+28px; 目标97%防末行被挤到第三页
-        const spare = twoPages * 0.97 / zoom - h;
+        // 不足目标(两页的88%, 第二页留约1/4~1/5空白): 富余按行高增量3.6份均摊为行距(2份)+字号(与行距等量, 行高系数1.6); 单侧行距最多+28px, 字号最多+8px
+        const spare = twoPages * 0.88 / zoom - h;
         if (spare > 0) {
-            const extra = Math.min(spare / nRows / 2, 28 / zoom);
-            table.style.setProperty("--fill-pad", extra.toFixed(1) + "px");
-            h += extra * 2 * nRows;
+            const extra = Math.min(spare / nRows / 3.6, 28 / zoom);
+            const fontExtra = Math.min(extra, 8 / zoom);
+            card.style.setProperty("--fill-pad", extra.toFixed(1) + "px");
+            card.style.setProperty("--fill-font", fontExtra.toFixed(1) + "px");
+            h += (extra * 2 + fontExtra * 1.6) * nRows + fontExtra * 1.2;
         }
         card.style.zoom = Math.min(zoom, twoPages * 0.98 / h);
     }
 
     function resetPrintFit() {
-        document.querySelector(".table-card").style.zoom = "";
-        document.getElementById("reportTable").style.setProperty("--fill-pad", "0px");
+        const card = document.querySelector(".table-card");
+        card.style.zoom = "";
+        card.style.setProperty("--fill-pad", "0px");
+        card.style.setProperty("--fill-font", "0px");
     }
 
     function bindGroup(id, onChange) {
