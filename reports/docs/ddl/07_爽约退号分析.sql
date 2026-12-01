@@ -1,21 +1,7 @@
 -- ============================================================
 -- 爽约退号分析
--- ============================================================
--- 本报表无独立DDL: 2026-10-21起直查 TR_OUTP_FIN_CLINIC_MASTER + TR_OUTP_FIN_MOP_QUEUE
--- (源表结构见 19_门诊财务.sql; 原中间宽表 TR_OUTPATIENT_STATS_DAY_RESULT 已退役, 内网验证稳定后可DROP)
--- 2026-11-30起改读中间表 TR_OUTP_NO_SHOW_REFUND_DAY(HIS每日抽取), 直查SQL保留为回退, 见文末版本块
--- 口径: 退号按退号日归期(returned_date,走IDX_TR_CLINIC_RET索引); 爽约=情况一(queue预约appoints_indicator=1
--- 且queue_num关联不上clinic,科室NULL只进合计)+情况二(registration_status<=1), 两分支按(日,身份证)去重,
--- 同一人同一天两边各计一次为既有口径; 总挂号按就诊日(stat_date)归期;
--- 属地=身份证前2/4位(50/5122重庆,51四川,52贵州,53云南,其余其他); 年龄=归期日年-身份证出生年,证件<15位不计
-
--- ============================================================
--- 2026-11-30 版本块: 爽约退号中间表 TR_OUTP_NO_SHOW_REFUND_DAY
--- 背景: 报表改读中间表, 数据由HIS侧每日抽取(OUTPADM.CLINIC_MASTER + MEDREC.PAT_MASTER_INDEX + CQ_CARD.MOP_TIMESCHEDULE)
--- 粒度: 统计日期(就诊日) x 科室; DEPT_CODE='#' 为爽约情况一合计行(预约未到诊,关联不上挂号记录无科室,报表只进合计)
--- DEPT_CODE存科室代码(=HIS VISIT_DEPT值), DEPT_NAME存科室名称(抽取方关联字典补入, 情况一行NULL)
--- 抽取口径修正(相对原始提供SQL): 情况一NULL科室行单独保留(原最终join会丢); 年龄年改EXTRACT(原硬编码2026);
--- 无身份证按就诊号/排队号兜底去重(原DISTINCT ID_NO会把NULL塌缩成1条)
+-- 报表直读中间表 TR_OUTP_NO_SHOW_REFUND_DAY; 数据由HIS存储过程 sp_Outpatient_stats_1016 抽取(ETL按STAT_DATE范围先删后插)
+-- DEPT_CODE='#' 为无科室爽约兜底行(clinic_index匹配不上/CLINIC_DEPT为空), 报表读回转NULL: 只进合计不进科室表
 -- ============================================================
 
 -- 1. 建表(幂等)
@@ -26,8 +12,8 @@ BEGIN
   IF n = 0 THEN
     EXECUTE IMMEDIATE q'[CREATE TABLE TR_OUTP_NO_SHOW_REFUND_DAY (
       STAT_DATE            DATE            NOT NULL, -- 统计日期(就诊日)
-      DEPT_CODE            VARCHAR2(100)   DEFAULT '#' NOT NULL, -- 科室代码(=HIS VISIT_DEPT值, 同TR_DEPT_DICT.DEPT_CODE; '#'为爽约情况一合计行)
-      DEPT_NAME            VARCHAR2(200), -- 科室名称(抽取方关联字典补入; 情况一行NULL)
+      DEPT_CODE            VARCHAR2(100)   DEFAULT '#' NOT NULL, -- 科室代码(=HIS VISIT_DEPT值, 同TR_DEPT_DICT.DEPT_CODE; '#'为无科室兜底行)
+      DEPT_NAME            VARCHAR2(200), -- 科室名称(SP关联comm.dept_dict补入; '#'行NULL)
       TOTAL_GUAHAO         NUMBER(10)      DEFAULT 0 NOT NULL, -- 总挂号量(分母)
       TUI_HAO_SHU          NUMBER(10)      DEFAULT 0 NOT NULL, -- 退号数
       TUI_HAO_ZI_ZHU_JI    NUMBER(10)      DEFAULT 0 NOT NULL, -- 退号-自助机
@@ -70,10 +56,10 @@ BEGIN
 END;
 /
 
--- 1.1 表与字段注释(可重复执行)
+-- 2. 表与字段注释(可重复执行)
 COMMENT ON TABLE TR_OUTP_NO_SHOW_REFUND_DAY IS '爽约退号日汇总中间表(HIS存储过程sp_Outpatient_stats_1016每日抽取, 报表07爽约退号分析直读)';
 COMMENT ON COLUMN TR_OUTP_NO_SHOW_REFUND_DAY.STAT_DATE IS '统计日期(就诊日)';
-COMMENT ON COLUMN TR_OUTP_NO_SHOW_REFUND_DAY.DEPT_CODE IS '科室代码(=HIS VISIT_DEPT值, 同TR_DEPT_DICT.DEPT_CODE; #为爽约情况一合计行)';
+COMMENT ON COLUMN TR_OUTP_NO_SHOW_REFUND_DAY.DEPT_CODE IS '科室代码(=HIS VISIT_DEPT值, 同TR_DEPT_DICT.DEPT_CODE; #为无科室兜底行)';
 COMMENT ON COLUMN TR_OUTP_NO_SHOW_REFUND_DAY.DEPT_NAME IS '科室名称(SP关联comm.dept_dict补入; #行NULL)';
 COMMENT ON COLUMN TR_OUTP_NO_SHOW_REFUND_DAY.TOTAL_GUAHAO IS '总挂号量(所有率的分母)';
 COMMENT ON COLUMN TR_OUTP_NO_SHOW_REFUND_DAY.TUI_HAO_SHU IS '退号数(按就诊日归期)';
@@ -112,133 +98,220 @@ COMMENT ON COLUMN TR_OUTP_NO_SHOW_REFUND_DAY.SHUANG_YUE_AGE_80_89 IS '爽约-80�
 COMMENT ON COLUMN TR_OUTP_NO_SHOW_REFUND_DAY.SHUANG_YUE_AGE_90_UP IS '爽约-90岁及以上';
 COMMENT ON COLUMN TR_OUTP_NO_SHOW_REFUND_DAY.LOAD_TIME IS '抽取时间';
 
--- 2. 验证
-SELECT COUNT(1) AS table_exists FROM user_tables WHERE table_name = 'TR_OUTP_NO_SHOW_REFUND_DAY';
+-- 3. HIS侧抽取存储过程(2026-12-01定稿, 日期范围版: 单日=起止同天, 区间上限366天)
+-- 依赖HIS的 types_auto.cursorType; 年龄取PAT_MASTER_INDEX.DATE_OF_BIRTH(不解析身份证);
+-- 情况一LEFT JOIN clinic_index挂真实科室, 匹配不上落'#'行; 无身份证按dedup_key兜底去重
+CREATE OR REPLACE PROCEDURE sp_Outpatient_stats_1016(a_START_DATE in date,
+                                                     a_END_DATE   in date,
+                                                     a_OUT_CURSOR out types_auto.cursorType,
+                                                     a_OUT_CODE   out integer,
+                                                     a_OUT_MSG    out varchar2) AS
+    V_START_DATE DATE;
+    V_END_DATE   DATE;
+BEGIN
+    IF a_START_DATE IS NULL OR a_END_DATE IS NULL THEN
+        a_OUT_CODE := -1;
+        a_OUT_MSG  := ' a_START_DATE/a_END_DATE不能为空.';
+        RETURN;
+    END IF;
 
--- ============================================================
--- 3. 抽取模板(HIS侧每日执行; 幂等=先删后插; 补历史把TRUNC(SYSDATE)换成目标日)
--- 注意: 爽约/退号当日未完结, 建议每日早间抽前一日; 当日要看可白天重跑覆盖
--- 生产实际抽取=HIS存储过程 sp_Outpatient_stats_1016(a_start_date, a_end_date) 游标(2026-12-01改日期范围版, 单日=起止同天,
--- 区间上限366天; 输出日×科室多行, ETL按STAT_DATE BETWEEN范围先删后插);
--- SP要点(2026-12-01定稿): CM_RAW一次扫描出总挂号+退号; 情况一LEFT JOIN clinic_index
--- (substr(SCHEDULE_ID解析)=CLINIC_LABEL)挂真实科室+IS_USED='used'过滤, 匹配不上/CLINIC_DEPT空的落'#'行(必留);
--- 口径变化: 情况一进科室爽约数(原只进合计), 同人跨科室各计一次;
--- 年龄取PAT_MASTER_INDEX.DATE_OF_BIRTH(1900~查询年守卫), 不再解析身份证——原TO_NUMBER(SUBSTR(ID_NO,7,4))
--- 遇脏证号ORA-01722炸整批(2026-11-30实际发生), 已废弃; 无出生日期者不计年龄段(量极少), 属地仍取身份证前2/4位
--- 与提供的原始SQL差异: 年龄年EXTRACT(原2026硬编码); NO_SHOW内层加dedup_key兜底无身份证;
--- 末尾改KEYS科室键全集+NVL归并'#'(原最终join丢情况一NULL科室; VISIT_DEPT为空时退号/爽约也会因NULL=NULL不成立静默丢)
--- ============================================================
--- DELETE FROM TR_OUTP_NO_SHOW_REFUND_DAY WHERE STAT_DATE = TRUNC(SYSDATE);
--- INSERT INTO TR_OUTP_NO_SHOW_REFUND_DAY (
---   STAT_DATE, DEPT_CODE, DEPT_NAME, TOTAL_GUAHAO,
---   TUI_HAO_SHU, TUI_HAO_ZI_ZHU_JI, TUI_HAO_CHUANG_KOU,
---   TUI_HAO_CHONG_QING, TUI_HAO_SI_CHUAN, TUI_HAO_GUI_ZHOU, TUI_HAO_YUN_NAN, TUI_HAO_QI_TA,
---   TUI_HAO_AGE_0_14, TUI_HAO_AGE_15_19, TUI_HAO_AGE_20_29, TUI_HAO_AGE_30_39, TUI_HAO_AGE_40_49,
---   TUI_HAO_AGE_50_59, TUI_HAO_AGE_60_69, TUI_HAO_AGE_70_79, TUI_HAO_AGE_80_89, TUI_HAO_AGE_90_UP,
---   SHUANG_YUE_SHU,
---   SHUANG_YUE_CHONG_QING, SHUANG_YUE_SI_CHUAN, SHUANG_YUE_GUI_ZHOU, SHUANG_YUE_YUN_NAN, SHUANG_YUE_QI_TA,
---   SHUANG_YUE_AGE_0_14, SHUANG_YUE_AGE_15_19, SHUANG_YUE_AGE_20_29, SHUANG_YUE_AGE_30_39, SHUANG_YUE_AGE_40_49,
---   SHUANG_YUE_AGE_50_59, SHUANG_YUE_AGE_60_69, SHUANG_YUE_AGE_70_79, SHUANG_YUE_AGE_80_89, SHUANG_YUE_AGE_90_UP,
---   LOAD_TIME)
--- WITH TOTAL_VISIT_STATS AS (
---   SELECT VISIT_DATE STAT_DATE, VISIT_DEPT AS dept_name, COUNT(1) AS total_guahao
---   FROM OUTPADM.CLINIC_MASTER
---   WHERE VISIT_DATE = TRUNC(SYSDATE)
---   GROUP BY VISIT_DEPT, VISIT_DATE
--- ),
--- CANCEL_STATS AS ( -- 退号: 按就诊日归期(当日挂号中已退号的)
---   SELECT CM.VISIT_DEPT AS dept_name,
---          COUNT(1) AS tui_hao_shu,
---          SUM(CASE WHEN CM.RETURNED_OPERATOR = '自助机' THEN 1 ELSE 0 END) AS tui_hao_zi_zhu_ji,
---          SUM(CASE WHEN CM.RETURNED_OPERATOR != '自助机' OR CM.RETURNED_OPERATOR IS NULL THEN 1 ELSE 0 END) AS tui_hao_chuang_kou,
---          SUM(CASE WHEN SUBSTR(PMI.ID_NO,1,2)='50' OR SUBSTR(PMI.ID_NO,1,4)='5122' THEN 1 ELSE 0 END) AS tui_hao_chong_qing,
---          SUM(CASE WHEN SUBSTR(PMI.ID_NO,1,2)='51' AND SUBSTR(PMI.ID_NO,1,4)!='5122' THEN 1 ELSE 0 END) AS tui_hao_si_chuan,
---          SUM(CASE WHEN SUBSTR(PMI.ID_NO,1,2)='52' THEN 1 ELSE 0 END) AS tui_hao_gui_zhou,
---          SUM(CASE WHEN SUBSTR(PMI.ID_NO,1,2)='53' THEN 1 ELSE 0 END) AS tui_hao_yun_nan,
---          SUM(CASE WHEN SUBSTR(PMI.ID_NO,1,2) NOT IN ('50','51','52','53') OR PMI.ID_NO IS NULL THEN 1 ELSE 0 END) AS tui_hao_qi_ta,
---          SUM(CASE WHEN LENGTH(PMI.ID_NO)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(PMI.ID_NO,7,4))) < 15 THEN 1 ELSE 0 END) AS tui_hao_age_0_14,
---          SUM(CASE WHEN LENGTH(PMI.ID_NO)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(PMI.ID_NO,7,4))) BETWEEN 15 AND 19 THEN 1 ELSE 0 END) AS tui_hao_age_15_19,
---          SUM(CASE WHEN LENGTH(PMI.ID_NO)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(PMI.ID_NO,7,4))) BETWEEN 20 AND 29 THEN 1 ELSE 0 END) AS tui_hao_age_20_29,
---          SUM(CASE WHEN LENGTH(PMI.ID_NO)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(PMI.ID_NO,7,4))) BETWEEN 30 AND 39 THEN 1 ELSE 0 END) AS tui_hao_age_30_39,
---          SUM(CASE WHEN LENGTH(PMI.ID_NO)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(PMI.ID_NO,7,4))) BETWEEN 40 AND 49 THEN 1 ELSE 0 END) AS tui_hao_age_40_49,
---          SUM(CASE WHEN LENGTH(PMI.ID_NO)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(PMI.ID_NO,7,4))) BETWEEN 50 AND 59 THEN 1 ELSE 0 END) AS tui_hao_age_50_59,
---          SUM(CASE WHEN LENGTH(PMI.ID_NO)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(PMI.ID_NO,7,4))) BETWEEN 60 AND 69 THEN 1 ELSE 0 END) AS tui_hao_age_60_69,
---          SUM(CASE WHEN LENGTH(PMI.ID_NO)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(PMI.ID_NO,7,4))) BETWEEN 70 AND 79 THEN 1 ELSE 0 END) AS tui_hao_age_70_79,
---          SUM(CASE WHEN LENGTH(PMI.ID_NO)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(PMI.ID_NO,7,4))) BETWEEN 80 AND 89 THEN 1 ELSE 0 END) AS tui_hao_age_80_89,
---          SUM(CASE WHEN LENGTH(PMI.ID_NO)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(PMI.ID_NO,7,4))) >= 90 THEN 1 ELSE 0 END) AS tui_hao_age_90_up
---   FROM OUTPADM.CLINIC_MASTER CM
---   LEFT JOIN MEDREC.PAT_MASTER_INDEX PMI ON CM.PATIENT_ID = PMI.PATIENT_ID
---   WHERE CM.RETURNED_DATE IS NOT NULL
---     AND CM.VISIT_DATE = TRUNC(SYSDATE)
---   GROUP BY CM.VISIT_DEPT
--- ),
--- NO_SHOW_STATS AS ( -- 爽约: dedup_key兜底无身份证; dept_name NULL=情况一
---   SELECT dept_name,
---          COUNT(1) AS shuang_yue_shu,
---          SUM(CASE WHEN SUBSTR(id_no,1,2)='50' OR SUBSTR(id_no,1,4)='5122' THEN 1 ELSE 0 END) AS shuang_yue_chong_qing,
---          SUM(CASE WHEN SUBSTR(id_no,1,2)='51' AND SUBSTR(id_no,1,4)!='5122' THEN 1 ELSE 0 END) AS shuang_yue_si_chuan,
---          SUM(CASE WHEN SUBSTR(id_no,1,2)='52' THEN 1 ELSE 0 END) AS shuang_yue_gui_zhou,
---          SUM(CASE WHEN SUBSTR(id_no,1,2)='53' THEN 1 ELSE 0 END) AS shuang_yue_yun_nan,
---          SUM(CASE WHEN SUBSTR(id_no,1,2) NOT IN ('50','51','52','53') OR id_no IS NULL THEN 1 ELSE 0 END) AS shuang_yue_qi_ta,
---          SUM(CASE WHEN LENGTH(id_no)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(id_no,7,4))) < 15 THEN 1 ELSE 0 END) AS shuang_yue_age_0_14,
---          SUM(CASE WHEN LENGTH(id_no)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(id_no,7,4))) BETWEEN 15 AND 19 THEN 1 ELSE 0 END) AS shuang_yue_age_15_19,
---          SUM(CASE WHEN LENGTH(id_no)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(id_no,7,4))) BETWEEN 20 AND 29 THEN 1 ELSE 0 END) AS shuang_yue_age_20_29,
---          SUM(CASE WHEN LENGTH(id_no)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(id_no,7,4))) BETWEEN 30 AND 39 THEN 1 ELSE 0 END) AS shuang_yue_age_30_39,
---          SUM(CASE WHEN LENGTH(id_no)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(id_no,7,4))) BETWEEN 40 AND 49 THEN 1 ELSE 0 END) AS shuang_yue_age_40_49,
---          SUM(CASE WHEN LENGTH(id_no)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(id_no,7,4))) BETWEEN 50 AND 59 THEN 1 ELSE 0 END) AS shuang_yue_age_50_59,
---          SUM(CASE WHEN LENGTH(id_no)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(id_no,7,4))) BETWEEN 60 AND 69 THEN 1 ELSE 0 END) AS shuang_yue_age_60_69,
---          SUM(CASE WHEN LENGTH(id_no)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(id_no,7,4))) BETWEEN 70 AND 79 THEN 1 ELSE 0 END) AS shuang_yue_age_70_79,
---          SUM(CASE WHEN LENGTH(id_no)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(id_no,7,4))) BETWEEN 80 AND 89 THEN 1 ELSE 0 END) AS shuang_yue_age_80_89,
---          SUM(CASE WHEN LENGTH(id_no)>=15 AND (EXTRACT(YEAR FROM TRUNC(SYSDATE))-TO_NUMBER(SUBSTR(id_no,7,4))) >= 90 THEN 1 ELSE 0 END) AS shuang_yue_age_90_up
---   FROM (
---     -- 情况一: 当日有排班预约但未到诊(关联不上挂号记录, dept_name恒NULL)
---     SELECT DISTINCT CM.VISIT_DEPT AS dept_name,
---            NVL(TO_CHAR(PMI.ID_NO), 'Q'||Q.SCHEDULE_ID||'_'||Q.TIME_ID||'_'||Q.QUEUE_NUM) AS dedup_key,
---            TO_CHAR(PMI.ID_NO) AS id_no
---     FROM CQ_CARD.MOP_TIMESCHEDULE TS
---     INNER JOIN CQ_CARD.MOP_TIMESCHEDULE_QUEUE Q
---       ON TS.SCHEDULE_ID = Q.SCHEDULE_ID AND TS.TIME_ID = Q.TIME_ID
---     LEFT JOIN OUTPADM.CLINIC_MASTER CM
---       ON Q.PATIENT_ID = CM.PATIENT_ID AND Q.QUEUE_NUM = CM.SERIAL_NO
---     LEFT JOIN MEDREC.PAT_MASTER_INDEX PMI ON Q.PATIENT_ID = PMI.PATIENT_ID
---     WHERE TS.OUT_CALL_DATE = TRUNC(SYSDATE)
---       AND CM.VISIT_DATE IS NULL
---     UNION ALL
---     -- 情况二: 当日门诊状态直接标记爽约(预约0/已取号未就诊1)
---     SELECT DISTINCT CM.VISIT_DEPT AS dept_name,
---            NVL(TO_CHAR(PMI.ID_NO), 'V'||CM.PATIENT_ID||'_'||CM.VISIT_NO) AS dedup_key,
---            TO_CHAR(PMI.ID_NO) AS id_no
---     FROM OUTPADM.CLINIC_MASTER CM
---     LEFT JOIN MEDREC.PAT_MASTER_INDEX PMI ON CM.PATIENT_ID = PMI.PATIENT_ID
---     WHERE CM.REGISTRATION_STATUS <= 1
---       AND CM.VISIT_DATE = TRUNC(SYSDATE)
---   ) T
---   GROUP BY dept_name
--- ),
--- KEYS AS ( -- 科室键全集: 三个CTE科室并集, 空科室统一归'#'(VISIT_DEPT可能为NULL/空串, NULL=NULL不成立会静默丢退号/爽约)
---   SELECT NVL(dept_name,'#') AS dept_code FROM TOTAL_VISIT_STATS
---   UNION SELECT NVL(dept_name,'#') FROM CANCEL_STATS
---   UNION SELECT NVL(dept_name,'#') FROM NO_SHOW_STATS
--- )
--- -- dept_name列存的是科室代码, 科室名称关联HIS科室表dict_dept补入('#'行关联不上, 名称NULL)
--- SELECT TRUNC(SYSDATE), K.dept_code, D.DEPT_NAME,
---        NVL(T.total_guahao,0),
---        NVL(C.tui_hao_shu,0), NVL(C.tui_hao_zi_zhu_ji,0), NVL(C.tui_hao_chuang_kou,0),
---        NVL(C.tui_hao_chong_qing,0), NVL(C.tui_hao_si_chuan,0), NVL(C.tui_hao_gui_zhou,0), NVL(C.tui_hao_yun_nan,0), NVL(C.tui_hao_qi_ta,0),
---        NVL(C.tui_hao_age_0_14,0), NVL(C.tui_hao_age_15_19,0), NVL(C.tui_hao_age_20_29,0), NVL(C.tui_hao_age_30_39,0), NVL(C.tui_hao_age_40_49,0),
---        NVL(C.tui_hao_age_50_59,0), NVL(C.tui_hao_age_60_69,0), NVL(C.tui_hao_age_70_79,0), NVL(C.tui_hao_age_80_89,0), NVL(C.tui_hao_age_90_up,0),
---        NVL(N.shuang_yue_shu,0),
---        NVL(N.shuang_yue_chong_qing,0), NVL(N.shuang_yue_si_chuan,0), NVL(N.shuang_yue_gui_zhou,0), NVL(N.shuang_yue_yun_nan,0), NVL(N.shuang_yue_qi_ta,0),
---        NVL(N.shuang_yue_age_0_14,0), NVL(N.shuang_yue_age_15_19,0), NVL(N.shuang_yue_age_20_29,0), NVL(N.shuang_yue_age_30_39,0), NVL(N.shuang_yue_age_40_49,0),
---        NVL(N.shuang_yue_age_50_59,0), NVL(N.shuang_yue_age_60_69,0), NVL(N.shuang_yue_age_70_79,0), NVL(N.shuang_yue_age_80_89,0), NVL(N.shuang_yue_age_90_up,0),
---        SYSDATE
--- FROM KEYS K
--- LEFT JOIN OUTPADM.DICT_DEPT D ON D.DEPT_CODE = K.dept_code -- 科室名称(schema按实际调整)
--- LEFT JOIN TOTAL_VISIT_STATS T ON NVL(T.dept_name,'#') = K.dept_code
--- LEFT JOIN CANCEL_STATS C ON NVL(C.dept_name,'#') = K.dept_code
--- LEFT JOIN NO_SHOW_STATS N ON NVL(N.dept_name,'#') = K.dept_code;
--- COMMIT;
+    V_START_DATE := TRUNC(a_START_DATE);
+    V_END_DATE   := TRUNC(a_END_DATE);
 
--- 4. 抽取后验证(应返回科室数行, 可能另有1行'#'; 无'#'表示当日无情况一)
--- SELECT dept_code, dept_name, total_guahao, tui_hao_shu, shuang_yue_shu FROM TR_OUTP_NO_SHOW_REFUND_DAY
--- WHERE stat_date = TRUNC(SYSDATE) ORDER BY dept_code;
+    IF V_END_DATE < V_START_DATE THEN
+        a_OUT_CODE := -1;
+        a_OUT_MSG  := ' 结束日期不能早于开始日期.';
+        RETURN;
+    END IF;
+
+    IF V_END_DATE - V_START_DATE > 366 THEN
+        a_OUT_CODE := -1;
+        a_OUT_MSG  := ' 日期区间超过366天, 请分段抽取.';
+        RETURN;
+    END IF;
+
+    OPEN a_out_cursor FOR
+    WITH CM_RAW AS (
+        /* 区间挂号行一次扫描: 按日×科室, 属地/年龄/退号标记只在这里算一次 */
+        SELECT TRUNC(CM.VISIT_DATE) AS stat_day,
+               CM.VISIT_DEPT AS dept_code,
+               CASE WHEN CM.RETURNED_DATE IS NOT NULL THEN 1 ELSE 0 END AS is_return,
+               CASE WHEN CM.RETURNED_OPERATOR = '自助机' THEN 1 ELSE 0 END AS ret_machine,
+               CASE WHEN SUBSTR(PMI.ID_NO,1,2) = '50' OR SUBSTR(PMI.ID_NO,1,4) = '5122' THEN '重庆'
+                    WHEN SUBSTR(PMI.ID_NO,1,2) = '51' AND SUBSTR(PMI.ID_NO,1,4) != '5122' THEN '四川'
+                    WHEN SUBSTR(PMI.ID_NO,1,2) = '52' THEN '贵州'
+                    WHEN SUBSTR(PMI.ID_NO,1,2) = '53' THEN '云南'
+                    ELSE '其他' END AS region,
+               /* 年龄=就诊日年-户籍出生年(DATE_OF_BIRTH), 1900~就诊日年守卫防占位脏值 */
+               CASE WHEN PMI.DATE_OF_BIRTH IS NOT NULL
+                         AND EXTRACT(YEAR FROM PMI.DATE_OF_BIRTH) BETWEEN 1900 AND EXTRACT(YEAR FROM CM.VISIT_DATE)
+                    THEN EXTRACT(YEAR FROM CM.VISIT_DATE) - EXTRACT(YEAR FROM PMI.DATE_OF_BIRTH)
+               END AS age
+        FROM OUTPADM.CLINIC_MASTER CM
+        LEFT JOIN MEDREC.PAT_MASTER_INDEX PMI ON CM.PATIENT_ID = PMI.PATIENT_ID
+        WHERE CM.VISIT_DATE BETWEEN V_START_DATE AND V_END_DATE
+    ),
+    VISIT_STATS AS (
+        /* 总挂号(分母) + 退号全维度: 按日×科室聚合 */
+        SELECT stat_day,
+               dept_code,
+               COUNT(1)    AS total_guahao,
+               SUM(is_return) AS tui_hao_shu,
+               SUM(CASE WHEN is_return = 1 AND region = '重庆' THEN 1 ELSE 0 END) AS tui_hao_chong_qing,
+               SUM(CASE WHEN is_return = 1 AND region = '四川' THEN 1 ELSE 0 END) AS tui_hao_si_chuan,
+               SUM(CASE WHEN is_return = 1 AND region = '贵州' THEN 1 ELSE 0 END) AS tui_hao_gui_zhou,
+               SUM(CASE WHEN is_return = 1 AND region = '云南' THEN 1 ELSE 0 END) AS tui_hao_yun_nan,
+               SUM(CASE WHEN is_return = 1 AND region = '其他' THEN 1 ELSE 0 END) AS tui_hao_qi_ta,
+               SUM(CASE WHEN is_return = 1 AND ret_machine = 0 THEN 1 ELSE 0 END) AS tui_hao_chuang_kou,
+               SUM(CASE WHEN is_return = 1 AND ret_machine = 1 THEN 1 ELSE 0 END) AS tui_hao_zi_zhu_ji,
+               SUM(CASE WHEN is_return = 1 AND age < 15 THEN 1 ELSE 0 END)          AS tui_hao_age_0_14,
+               SUM(CASE WHEN is_return = 1 AND age BETWEEN 15 AND 19 THEN 1 ELSE 0 END) AS tui_hao_age_15_19,
+               SUM(CASE WHEN is_return = 1 AND age BETWEEN 20 AND 29 THEN 1 ELSE 0 END) AS tui_hao_age_20_29,
+               SUM(CASE WHEN is_return = 1 AND age BETWEEN 30 AND 39 THEN 1 ELSE 0 END) AS tui_hao_age_30_39,
+               SUM(CASE WHEN is_return = 1 AND age BETWEEN 40 AND 49 THEN 1 ELSE 0 END) AS tui_hao_age_40_49,
+               SUM(CASE WHEN is_return = 1 AND age BETWEEN 50 AND 59 THEN 1 ELSE 0 END) AS tui_hao_age_50_59,
+               SUM(CASE WHEN is_return = 1 AND age BETWEEN 60 AND 69 THEN 1 ELSE 0 END) AS tui_hao_age_60_69,
+               SUM(CASE WHEN is_return = 1 AND age BETWEEN 70 AND 79 THEN 1 ELSE 0 END) AS tui_hao_age_70_79,
+               SUM(CASE WHEN is_return = 1 AND age BETWEEN 80 AND 89 THEN 1 ELSE 0 END) AS tui_hao_age_80_89,
+               SUM(CASE WHEN is_return = 1 AND age >= 90 THEN 1 ELSE 0 END)         AS tui_hao_age_90_up
+        FROM CM_RAW
+        GROUP BY stat_day, dept_code
+    ),
+    NS_RAW AS (
+        /* 爽约明细(未去重): 情况一=预约未到诊(挂clinic_index真实科室); 情况二=挂号状态爽约; dedup_key兜底无身份证 */
+        SELECT TRUNC(TS.OUT_CALL_DATE) AS stat_day,
+               Ci.CLINIC_DEPT AS dept_code,
+               NVL(TO_CHAR(PMI.ID_NO), 'Q'||Q.SCHEDULE_ID||'_'||Q.TIME_ID||'_'||Q.QUEUE_NUM) AS dedup_key,
+               TO_CHAR(PMI.ID_NO) AS id_no,
+               PMI.DATE_OF_BIRTH AS birth_date
+        FROM CQ_CARD.MOP_TIMESCHEDULE TS
+        JOIN CQ_CARD.MOP_TIMESCHEDULE_QUEUE Q
+          ON TS.SCHEDULE_ID = Q.SCHEDULE_ID AND TS.TIME_ID = Q.TIME_ID
+        LEFT JOIN OUTPADM.CLINIC_MASTER CM
+          ON Q.PATIENT_ID = CM.PATIENT_ID AND Q.QUEUE_NUM = CM.SERIAL_NO
+         AND CM.VISIT_DATE = TRUNC(TS.OUT_CALL_DATE) -- 与排班同日才算已就诊
+        LEFT JOIN clinic_index ci ON SUBSTR(Q.SCHEDULE_ID,1,INSTR(Q.SCHEDULE_ID,'|')-1) = ci.CLINIC_LABEL
+        LEFT JOIN MEDREC.PAT_MASTER_INDEX PMI ON Q.PATIENT_ID = PMI.PATIENT_ID
+        WHERE TS.OUT_CALL_DATE BETWEEN V_START_DATE AND V_END_DATE
+          AND IS_USED = 'used'
+          AND CM.PATIENT_ID IS NULL -- 关联不上挂号记录 = 人没来
+        UNION ALL
+        SELECT TRUNC(CM.VISIT_DATE),
+               CM.VISIT_DEPT,
+               NVL(TO_CHAR(PMI.ID_NO), 'V'||CM.PATIENT_ID||'_'||CM.SERIAL_NO),
+               TO_CHAR(PMI.ID_NO),
+               PMI.DATE_OF_BIRTH
+        FROM OUTPADM.CLINIC_MASTER CM
+        LEFT JOIN MEDREC.PAT_MASTER_INDEX PMI ON CM.PATIENT_ID = PMI.PATIENT_ID
+        WHERE CM.REGISTRATION_STATUS <= 1
+          AND CM.VISIT_DATE BETWEEN V_START_DATE AND V_END_DATE
+    ),
+    NO_SHOW_STATS AS (
+        /* 爽约聚合: 先按(日,科室,身份证)去重, 再数属地/年龄(年龄=当日年-出生年) */
+        SELECT stat_day,
+               dept_code,
+               COUNT(1) AS shuang_yue_shu,
+               SUM(CASE WHEN region = '重庆' THEN 1 ELSE 0 END) AS shuang_yue_chong_qing,
+               SUM(CASE WHEN region = '四川' THEN 1 ELSE 0 END) AS shuang_yue_si_chuan,
+               SUM(CASE WHEN region = '贵州' THEN 1 ELSE 0 END) AS shuang_yue_gui_zhou,
+               SUM(CASE WHEN region = '云南' THEN 1 ELSE 0 END) AS shuang_yue_yun_nan,
+               SUM(CASE WHEN region = '其他' THEN 1 ELSE 0 END) AS shuang_yue_qi_ta,
+               SUM(CASE WHEN age < 15 THEN 1 ELSE 0 END)          AS shuang_yue_age_0_14,
+               SUM(CASE WHEN age BETWEEN 15 AND 19 THEN 1 ELSE 0 END) AS shuang_yue_age_15_19,
+               SUM(CASE WHEN age BETWEEN 20 AND 29 THEN 1 ELSE 0 END) AS shuang_yue_age_20_29,
+               SUM(CASE WHEN age BETWEEN 30 AND 39 THEN 1 ELSE 0 END) AS shuang_yue_age_30_39,
+               SUM(CASE WHEN age BETWEEN 40 AND 49 THEN 1 ELSE 0 END) AS shuang_yue_age_40_49,
+               SUM(CASE WHEN age BETWEEN 50 AND 59 THEN 1 ELSE 0 END) AS shuang_yue_age_50_59,
+               SUM(CASE WHEN age BETWEEN 60 AND 69 THEN 1 ELSE 0 END) AS shuang_yue_age_60_69,
+               SUM(CASE WHEN age BETWEEN 70 AND 79 THEN 1 ELSE 0 END) AS shuang_yue_age_70_79,
+               SUM(CASE WHEN age BETWEEN 80 AND 89 THEN 1 ELSE 0 END) AS shuang_yue_age_80_89,
+               SUM(CASE WHEN age >= 90 THEN 1 ELSE 0 END)         AS shuang_yue_age_90_up
+        FROM (
+            SELECT DISTINCT stat_day, dept_code, dedup_key, id_no,
+                   CASE WHEN SUBSTR(id_no,1,2) = '50' OR SUBSTR(id_no,1,4) = '5122' THEN '重庆'
+                        WHEN SUBSTR(id_no,1,2) = '51' AND SUBSTR(id_no,1,4) != '5122' THEN '四川'
+                        WHEN SUBSTR(id_no,1,2) = '52' THEN '贵州'
+                        WHEN SUBSTR(id_no,1,2) = '53' THEN '云南'
+                        ELSE '其他' END AS region,
+                   CASE WHEN birth_date IS NOT NULL
+                             AND EXTRACT(YEAR FROM birth_date) BETWEEN 1900 AND EXTRACT(YEAR FROM stat_day)
+                        THEN EXTRACT(YEAR FROM stat_day) - EXTRACT(YEAR FROM birth_date)
+                   END AS age
+            FROM NS_RAW
+        )
+        GROUP BY stat_day, dept_code
+    )
+    -- 主输出: 日×科室行(总挂号/退号/爽约)
+    SELECT V.stat_day AS STAT_DATE,
+           d.dept_name AS "dept_name",
+           V.dept_code AS "dept_code",
+           V.total_guahao AS "total_guahao",
+           V.tui_hao_shu AS "tui_hao_shu",
+           V.tui_hao_chong_qing AS "tui_hao_chong_qing",
+           V.tui_hao_si_chuan AS "tui_hao_si_chuan",
+           V.tui_hao_gui_zhou AS "tui_hao_gui_zhou",
+           V.tui_hao_yun_nan AS "tui_hao_yun_nan",
+           V.tui_hao_qi_ta AS "tui_hao_qi_ta",
+           V.tui_hao_chuang_kou AS "tui_hao_chuang_kou",
+           V.tui_hao_zi_zhu_ji AS "tui_hao_zi_zhu_ji",
+           V.tui_hao_age_0_14 AS "tui_hao_age_0_14",
+           V.tui_hao_age_15_19 AS "tui_hao_age_15_19",
+           V.tui_hao_age_20_29 AS "tui_hao_age_20_29",
+           V.tui_hao_age_30_39 AS "tui_hao_age_30_39",
+           V.tui_hao_age_40_49 AS "tui_hao_age_40_49",
+           V.tui_hao_age_50_59 AS "tui_hao_age_50_59",
+           V.tui_hao_age_60_69 AS "tui_hao_age_60_69",
+           V.tui_hao_age_70_79 AS "tui_hao_age_70_79",
+           V.tui_hao_age_80_89 AS "tui_hao_age_80_89",
+           V.tui_hao_age_90_up AS "tui_hao_age_90_up",
+           NVL(N.shuang_yue_shu, 0) AS "shuang_yue_shu",
+           NVL(N.shuang_yue_chong_qing, 0) AS "shuang_yue_chong_qing",
+           NVL(N.shuang_yue_si_chuan, 0) AS "shuang_yue_si_chuan",
+           NVL(N.shuang_yue_gui_zhou, 0) AS "shuang_yue_gui_zhou",
+           NVL(N.shuang_yue_yun_nan, 0) AS "shuang_yue_yun_nan",
+           NVL(N.shuang_yue_qi_ta, 0) AS "shuang_yue_qi_ta",
+           NVL(N.shuang_yue_age_0_14, 0) AS "shuang_yue_age_0_14",
+           NVL(N.shuang_yue_age_15_19, 0) AS "shuang_yue_age_15_19",
+           NVL(N.shuang_yue_age_20_29, 0) AS "shuang_yue_age_20_29",
+           NVL(N.shuang_yue_age_30_39, 0) AS "shuang_yue_age_30_39",
+           NVL(N.shuang_yue_age_40_49, 0) AS "shuang_yue_age_40_49",
+           NVL(N.shuang_yue_age_50_59, 0) AS "shuang_yue_age_50_59",
+           NVL(N.shuang_yue_age_60_69, 0) AS "shuang_yue_age_60_69",
+           NVL(N.shuang_yue_age_70_79, 0) AS "shuang_yue_age_70_79",
+           NVL(N.shuang_yue_age_80_89, 0) AS "shuang_yue_age_80_89",
+           NVL(N.shuang_yue_age_90_up, 0) AS "shuang_yue_age_90_up"
+    FROM VISIT_STATS V
+    LEFT JOIN NO_SHOW_STATS N ON V.stat_day = N.stat_day AND V.dept_code = N.dept_code
+    LEFT JOIN comm.dept_dict d ON V.dept_code = d.dept_code
+
+    UNION ALL
+
+    -- 无科室兜底行: clinic_index匹配不上/CLINIC_DEPT为空的爽约(dept_code='#'由中间表转NULL, 只进合计不进科室表)
+    SELECT N.stat_day, NULL, '#', 0,
+           0, 0, 0, 0, 0, 0,
+           0, 0,
+           0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+           N.shuang_yue_shu,
+           N.shuang_yue_chong_qing, N.shuang_yue_si_chuan, N.shuang_yue_gui_zhou,
+           N.shuang_yue_yun_nan, N.shuang_yue_qi_ta,
+           N.shuang_yue_age_0_14, N.shuang_yue_age_15_19, N.shuang_yue_age_20_29,
+           N.shuang_yue_age_30_39, N.shuang_yue_age_40_49, N.shuang_yue_age_50_59,
+           N.shuang_yue_age_60_69, N.shuang_yue_age_70_79, N.shuang_yue_age_80_89,
+           N.shuang_yue_age_90_up
+    FROM NO_SHOW_STATS N
+    WHERE N.dept_code IS NULL
+
+    ORDER BY 1, 3; -- 按日期, 科室
+
+    a_OUT_CODE := 1;
+    a_OUT_MSG  := 'Success';
+
+EXCEPTION
+    WHEN OTHERS THEN
+        IF a_OUT_CURSOR%ISOPEN THEN
+            CLOSE a_OUT_CURSOR;
+        END IF;
+        a_OUT_CODE := -1;
+        a_OUT_MSG  := 'Exception: ' || SQLERRM || DBMS_UTILITY.FORMAT_ERROR_BACKTRACE();
+END;
+/
