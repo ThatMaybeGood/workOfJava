@@ -1256,7 +1256,7 @@ public class ReportServiceImpl implements ReportService {
     }
 
     /**
-     * 2026-10-12 汇总区间: 优先取汇总行落库的起止日期；历史汇总行(区间未落库)回算连续节假日区间
+     * 2026-10-12 汇总区间: 优先取汇总行落库的起止日期；历史汇总行(区间未落库)回算连续节假日区间+放假前一天(非节假日且同月, 与生成口径一致)
      */
     private void fillHolidayRange(InpCashMainEntity main) {
         if (main == null || main.getReportDate() == null) {
@@ -1272,6 +1272,11 @@ public class ReportServiceImpl implements ReportService {
         LocalDate start = end;
         while (!holidayService.findByDate(start.minusDays(1)).isEmpty()) {
             start = start.minusDays(1);
+        }
+        // 放假前一天并入(非节假日且同月), 与generateInpHolidayTotals口径一致
+        LocalDate pre = start.minusDays(1);
+        if (holidayService.findByDate(pre).isEmpty() && YearMonth.from(pre).equals(YearMonth.from(start))) {
+            start = pre;
         }
         main.setHolidayStartDate(start);
         main.setHolidayEndDate(end);
