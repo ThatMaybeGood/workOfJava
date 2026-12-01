@@ -118,7 +118,8 @@ SELECT COUNT(1) AS table_exists FROM user_tables WHERE table_name = 'TR_OUTP_NO_
 -- ============================================================
 -- 3. 抽取模板(HIS侧每日执行; 幂等=先删后插; 补历史把TRUNC(SYSDATE)换成目标日)
 -- 注意: 爽约/退号当日未完结, 建议每日早间抽前一日; 当日要看可白天重跑覆盖
--- 生产实际抽取=HIS存储过程 sp_Outpatient_stats_1016(a_query_date) 游标, ETL按列名映射落表(先删后插);
+-- 生产实际抽取=HIS存储过程 sp_Outpatient_stats_1016(a_start_date, a_end_date) 游标(2026-12-01改日期范围版, 单日=起止同天,
+-- 区间上限366天; 输出日×科室多行, ETL按STAT_DATE BETWEEN范围先删后插);
 -- SP要点(2026-12-01定稿): CM_RAW一次扫描出总挂号+退号; 情况一LEFT JOIN clinic_index
 -- (substr(SCHEDULE_ID解析)=CLINIC_LABEL)挂真实科室+IS_USED='used'过滤, 匹配不上/CLINIC_DEPT空的落'#'行(必留);
 -- 口径变化: 情况一进科室爽约数(原只进合计), 同人跨科室各计一次;
