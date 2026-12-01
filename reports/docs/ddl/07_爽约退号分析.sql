@@ -119,9 +119,11 @@ SELECT COUNT(1) AS table_exists FROM user_tables WHERE table_name = 'TR_OUTP_NO_
 -- 3. 抽取模板(HIS侧每日执行; 幂等=先删后插; 补历史把TRUNC(SYSDATE)换成目标日)
 -- 注意: 爽约/退号当日未完结, 建议每日早间抽前一日; 当日要看可白天重跑覆盖
 -- 生产实际抽取=HIS存储过程 sp_Outpatient_stats_1016(a_query_date) 游标, ETL按列名映射落表(先删后插);
--- SP要点(2026-11-30定稿): CM_RAW一次扫描出总挂号+退号; 情况一LEFT JOIN clinic_index
+-- SP要点(2026-12-01定稿): CM_RAW一次扫描出总挂号+退号; 情况一LEFT JOIN clinic_index
 -- (substr(SCHEDULE_ID解析)=CLINIC_LABEL)挂真实科室+IS_USED='used'过滤, 匹配不上/CLINIC_DEPT空的落'#'行(必留);
--- 口径变化: 情况一进科室爽约数(原只进合计), 同人跨科室各计一次; TO_NUMBER未加容错(脏身份证会ORA-01722, 用户已知悉)
+-- 口径变化: 情况一进科室爽约数(原只进合计), 同人跨科室各计一次;
+-- 年龄取PAT_MASTER_INDEX.DATE_OF_BIRTH(1900~查询年守卫), 不再解析身份证——原TO_NUMBER(SUBSTR(ID_NO,7,4))
+-- 遇脏证号ORA-01722炸整批(2026-11-30实际发生), 已废弃; 无出生日期者不计年龄段(量极少), 属地仍取身份证前2/4位
 -- 与提供的原始SQL差异: 年龄年EXTRACT(原2026硬编码); NO_SHOW内层加dedup_key兜底无身份证;
 -- 末尾改KEYS科室键全集+NVL归并'#'(原最终join丢情况一NULL科室; VISIT_DEPT为空时退号/爽约也会因NULL=NULL不成立静默丢)
 -- ============================================================
