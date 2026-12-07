@@ -130,6 +130,16 @@ public class ReportServiceImpl implements ReportService {
                     .filter(r -> (body.getInpWindow() == null || !body.getInpWindow().equals(1) || "1".equals(r.getInpWindow())))
                     .filter(r -> (body.getAtm() == null || !body.getAtm().equals(1) || "1".equals(r.getAtm())))
                     .collect(Collectors.toList());
+            // bt24 是否可输入以操作员维护表当前值为准: 明细行上的input_flag是写库时快照, 历史报表查询会拿到旧值
+            Map<String, Integer> curInputFlagMap = operatorService.findByCategory(Constant.TYPE_OUTP).stream()
+                    .filter(op -> op.getInputFlag() != null)
+                    .collect(Collectors.toMap(YQOperatorEntity::getDbUser, YQOperatorEntity::getInputFlag, (v1, v2) -> v1));
+            for (OutpReportSubVO sub : subList) {
+                Integer curInputFlag = curInputFlagMap.get(sub.getDbUser());
+                if (curInputFlag != null) {
+                    sub.setInputFlag(curInputFlag);
+                }
+            }
             mainVO.setSubList(subList);
 
             // 进行筛选
