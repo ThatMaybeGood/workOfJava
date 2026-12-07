@@ -121,8 +121,9 @@
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.02);
         }
 
+        /* bt25 冻结表头: 高度由JS按视口剩余空间写入max-height, 纵向滚动落在wrapper内部, 页面本身不滚 */
         .table-wrapper {
-            overflow-x: auto;
+            overflow: auto;
             border: 1px solid #b8c5ce;
             border-radius: 8px;
             background: #ffffff !important;
@@ -148,6 +149,12 @@
             line-height: 1.35;
         }
         .data-table th:last-child { border-right: none; }
+
+        /* bt25 冻结表头: 大标题行贴wrapper顶, 序号/姓名列头贴其下(高度由--title-row-h给出), 滚动时压在数据行之上 */
+        .data-table thead th { position: sticky; z-index: 2; background: #f8fafc; }
+        .data-table thead tr:first-child th { top: 0; z-index: 3; }
+        .data-table thead tr:last-child th { top: var(--title-row-h, 43px); }
+        .table-wrapper.is-scrolled .data-table thead tr:last-child th { box-shadow: 0 4px 6px -4px rgba(0,0,0,0.25); }
 
         .data-table td {
             padding: 6px;
@@ -271,7 +278,8 @@
             body { background: #fff; padding: 0; }
             .header-card, .no-print { display: none !important; }
             .table-card { border: none; box-shadow: none; padding: 0; }
-            .table-wrapper { border: none; box-shadow: none; overflow: visible; }
+            .table-wrapper { border: none; box-shadow: none; overflow: visible; max-height: none !important; }
+            .data-table thead th { position: static; box-shadow: none; } /* bt25 打印不冻结, 避免thead固定错位 */
             /* bt16 打印边框: 换collapse模型逐格实线, 避免separate模型+zoom缩放致发丝边框丢失; 保留行底色 */
             .data-table { font-size: 12px; border-collapse: collapse; border: 2px solid #333;
                 -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -731,6 +739,21 @@
             && COMPUTED_NAMES.indexOf(row.operator_name) < 0;
     }
 
+    // bt25 冻结表头: wrapper高度取视口剩余空间, 让纵向滚动只发生在表格区; 列头吸顶偏移取大标题行实测高度
+    let stickyRaf = 0;
+    function syncStickyLayout() {
+        const wrapper = document.getElementById("tableWrapper");
+        if (!wrapper || wrapper.style.display === "none") return;
+        const titleTh = document.querySelector("#reportTable thead tr:first-child th");
+        if (titleTh) wrapper.style.setProperty("--title-row-h", titleTh.offsetHeight + "px");
+        const sign = document.getElementById("signLine");
+        const signH = sign && sign.style.display !== "none" ? sign.offsetHeight : 0;
+        const top = wrapper.getBoundingClientRect().top + window.scrollY;
+        // 预留: 签字行 + table-card下内边距20 + body下内边距24 + 余量8
+        const avail = window.innerHeight - top - signH - 20 - 24 - 8;
+        wrapper.style.maxHeight = Math.max(220, Math.floor(avail)) + "px";
+    }
+
     function render() {
         const tbody = document.getElementById("tableBody");
         const titleEl = document.getElementById("tableTitle");
@@ -746,6 +769,7 @@
         if (inNotice) noticeEl.textContent = state.notice;
         document.getElementById("tableWrapper").style.display = inNotice ? "none" : "";
         document.getElementById("signLine").style.display = inNotice ? "none" : "";
+        syncStickyLayout();
 
         if (!state.list.length) {
             document.getElementById("reportTable").classList.remove("has-remarks");
@@ -1065,6 +1089,16 @@
         });
         window.addEventListener("afterprint", resetPrintFit);
         document.getElementById("btnExport").addEventListener("click", exportExcel);
+
+        const wrapperEl = document.getElementById("tableWrapper");
+        wrapperEl.addEventListener("scroll", function () {
+            wrapperEl.classList.toggle("is-scrolled", wrapperEl.scrollTop > 0);
+        });
+        window.addEventListener("resize", function () {
+            cancelAnimationFrame(stickyRaf);
+            stickyRaf = requestAnimationFrame(syncStickyLayout);
+        });
+        syncStickyLayout();
 
         bindEditEvents();
     }
