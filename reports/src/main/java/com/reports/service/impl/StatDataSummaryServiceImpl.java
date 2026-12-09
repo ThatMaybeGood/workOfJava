@@ -120,9 +120,9 @@ public class StatDataSummaryServiceImpl implements StatDataSummaryService {
                                 col("reRegDate", "再挂号日期"), col("reRegFlag", "是否再挂号")),
                         statDataSummaryMapper.bt9ReturnNoRegPaged(startDate, endDate, startRow(page, pageSize), endRow(page, pageSize)),
                         total, page, pageSize);
-                resp.setCards(cards(card("退号总数", num(summary.get("TOTALCNT")), "条"),
-                        card("退号后再挂号", num(summary.get("REYESCNT")), "条"),
-                        card("退号未再挂号", num(summary.get("RENOCNT")), "条")));
+                resp.setCards(cards(card("退号患者数", num(summary.get("TOTALCNT")), "人"),
+                        card("再挂号患者数", num(summary.get("REYESCNT")), "人"),
+                        card("未再挂号患者数", num(summary.get("RENOCNT")), "人")));
                 return resp;
             }
             case "pay-return": {

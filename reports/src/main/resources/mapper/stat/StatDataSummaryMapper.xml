@@ -249,7 +249,7 @@
         WHERE rn &gt;= #{startRow}
     </select>
 
-    <!-- bt9 分析tab： 退号未再挂号(汇总: 是/否数量) -->
+    <!-- bt9 分析tab： 退号未再挂号(汇总: 按患者去重, 任一退号单再来即算该患者再来) -->
     <select id="bt9ReturnNoRegSummary" resultType="java.util.LinkedHashMap">
         WITH refund AS (
             SELECT g.order_id,
@@ -271,18 +271,24 @@
                AND tt.out_call_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
                AND tt.out_call_date &lt;= ADD_MONTHS(TO_DATE(#{endDate}, 'YYYY-MM-DD'), 1)
         )
-        SELECT COUNT(1) AS totalCnt, -- 退号总数
-               SUM(CASE WHEN x.re_reg_date IS NOT NULL THEN 1 ELSE 0 END) AS reYesCnt, -- 再挂号数
-               SUM(CASE WHEN x.re_reg_date IS NULL THEN 1 ELSE 0 END) AS reNoCnt -- 未再挂号数
+        SELECT COUNT(1) AS totalCnt, -- 退号患者数(按建档ID去重)
+               SUM(x.has_re) AS reYesCnt, -- 再挂号患者数
+               COUNT(1) - SUM(x.has_re) AS reNoCnt -- 未再挂号患者数
         FROM (
-            SELECT MIN(s.out_call_date) AS re_reg_date
-              FROM refund r
-              LEFT JOIN succ s
-                     ON s.create_user = r.create_user
-                    AND s.order_id &lt;&gt; r.order_id
-                    AND s.out_call_date &gt;= r.back_date
-                    AND s.out_call_date &lt;= ADD_MONTHS(r.back_date, 1)
-             GROUP BY r.order_id
+            SELECT y.create_user,
+                   MAX(CASE WHEN y.re_reg_date IS NOT NULL THEN 1 ELSE 0 END) AS has_re
+            FROM (
+                SELECT r.create_user,
+                       MIN(s.out_call_date) AS re_reg_date
+                  FROM refund r
+                  LEFT JOIN succ s
+                         ON s.create_user = r.create_user
+                        AND s.order_id &lt;&gt; r.order_id
+                        AND s.out_call_date &gt;= r.back_date
+                        AND s.out_call_date &lt;= ADD_MONTHS(r.back_date, 1)
+                 GROUP BY r.order_id, r.create_user
+            ) y
+            GROUP BY y.create_user
         ) x
     </select>
 
