@@ -192,7 +192,7 @@
           AND a.out_call_date &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
     </select>
 
-    <!-- bt9 分析tab： 退号未再挂号(分页)。按退号时间归期, 退号后1个月内是否再挂号; refund/succ各扫一次哈希连接, GROUP BY收敛配对 -->
+    <!-- bt9 分析tab： 退号未再挂号(分页)。按退号时间归期, 退号后1个月内是否再来挂号(不限状态, 来过又退也算, 排除退号单自身); refund/succ各扫一次哈希连接, GROUP BY收敛配对 -->
     <select id="bt9ReturnNoRegPaged" resultType="java.util.LinkedHashMap">
         WITH refund AS (
             SELECT g.order_id,
@@ -213,13 +213,11 @@
                AND g.order_status IN ('5', '6')
         ),
         succ AS (
-            SELECT DISTINCT
+            SELECT tt.order_id,
                    tt.create_user,
                    tt.out_call_date
               FROM powerrsp.rsp_order_info tt
-              JOIN powerrsp.public_order_master gg ON gg.order_id = tt.order_id
-             WHERE gg.order_status NOT IN ('5', '6')
-               AND tt.create_user IS NOT NULL
+             WHERE tt.create_user IS NOT NULL
                AND tt.out_call_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
                AND tt.out_call_date &lt;= ADD_MONTHS(TO_DATE(#{endDate}, 'YYYY-MM-DD'), 1)
         )
@@ -239,6 +237,7 @@
                   FROM refund r
                   LEFT JOIN succ s
                          ON s.create_user = r.create_user
+                        AND s.order_id &lt;&gt; r.order_id
                         AND s.out_call_date &gt;= r.back_date
                         AND s.out_call_date &lt;= ADD_MONTHS(r.back_date, 1)
                  GROUP BY r.order_id, r.user_name, r.create_user, r.out_call_date, r.back_date,
@@ -264,13 +263,11 @@
                AND g.order_status IN ('5', '6')
         ),
         succ AS (
-            SELECT DISTINCT
+            SELECT tt.order_id,
                    tt.create_user,
                    tt.out_call_date
               FROM powerrsp.rsp_order_info tt
-              JOIN powerrsp.public_order_master gg ON gg.order_id = tt.order_id
-             WHERE gg.order_status NOT IN ('5', '6')
-               AND tt.create_user IS NOT NULL
+             WHERE tt.create_user IS NOT NULL
                AND tt.out_call_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
                AND tt.out_call_date &lt;= ADD_MONTHS(TO_DATE(#{endDate}, 'YYYY-MM-DD'), 1)
         )
@@ -282,6 +279,7 @@
               FROM refund r
               LEFT JOIN succ s
                      ON s.create_user = r.create_user
+                    AND s.order_id &lt;&gt; r.order_id
                     AND s.out_call_date &gt;= r.back_date
                     AND s.out_call_date &lt;= ADD_MONTHS(r.back_date, 1)
              GROUP BY r.order_id
