@@ -44,10 +44,16 @@ public class StatDataSummaryHisServiceImpl implements StatDataSummaryHisService 
         String revisitHex = "%" + GbkHexUtil.encodeHex("O") + "%" + GbkHexUtil.encodeHex("回诊号") + "%";
         String quankeHex = GbkHexUtil.encodeHex("全科医学普号凤互");
 
-        Map<String, Object> overall = statDataSummaryHisMapper.bt6ClinicUnitOverall(
-                startDate, endDate, olNurseHex, olPharmHex, olTeamHex, revisitHex, quankeHex);
-        List<Map<String, Object>> dailyRaw = statDataSummaryHisMapper.bt6ClinicUnitDaily(
-                startDate, endDate, olNurseHex, olPharmHex, olTeamHex, revisitHex, quankeHex);
+        Map<String, Object> overall = null;
+        List<Map<String, Object>> dailyRaw = new ArrayList<>();
+        for (Map<String, Object> r : statDataSummaryHisMapper.bt6ClinicUnitDaily(
+                startDate, endDate, olNurseHex, olPharmHex, olTeamHex, revisitHex, quankeHex)) {
+            if (pick(r, "itemDate") == null) {
+                overall = r; // GROUPING SETS总计行
+            } else {
+                dailyRaw.add(r);
+            }
+        }
 
         List<StatColumn> columns = new ArrayList<>();
         columns.add(new StatColumn("itemDate", "日期"));
@@ -58,8 +64,8 @@ public class StatDataSummaryHisServiceImpl implements StatDataSummaryHisService 
         resp.setColumns(columns);
         resp.setList(rows(dailyRaw, columns));
         List<StatCard> cards = new ArrayList<>();
-        cards.add(new StatCard("出诊单元数", num(overall.get("UNITCNT")), "个"));
-        cards.add(new StatCard("出诊标签数", num(overall.get("LABELCNT")), "个"));
+        cards.add(new StatCard("出诊单元数", num(overall == null ? null : overall.get("UNITCNT")), "个"));
+        cards.add(new StatCard("出诊标签数", num(overall == null ? null : overall.get("LABELCNT")), "个"));
         resp.setCards(cards);
         return resp;
     }

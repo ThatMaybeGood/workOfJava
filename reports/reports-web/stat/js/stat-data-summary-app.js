@@ -84,6 +84,8 @@ const StatDataSummaryApp = {
     /** 列头排序: key=排序列, dir=asc/desc */
     sortState: { key: null, dir: 'asc' },
     tableState: { currentPage: 1, pageSize: 10, total: 0 },
+    /** 查询结果内存缓存: key=请求体JSON(tab+日期+维度+分页), 切回同条件tab/翻回已看页秒开; 刷新按钮强制重查 */
+    cache: new Map(),
     monthPicker: null,
     dayPicker: null,
     lastResponse: null,
@@ -116,6 +118,11 @@ const StatDataSummaryApp = {
             this.refreshPage();
         });
         document.getElementById('exportBtn').addEventListener('click', () => this.exportExcel());
+        document.getElementById('refreshBtn').addEventListener('click', () => this.load(true));
+        // 点击表头筛选菜单以外区域时收起菜单
+        document.addEventListener('click', () => {
+            document.querySelectorAll('#statTableHead .th-filter.open').forEach(x => x.classList.remove('open'));
+        });
     },
 
     handleTabChange(tabId) {
@@ -135,6 +142,7 @@ const StatDataSummaryApp = {
         this.filter.dimension = dimension;
         // 切换维度时对齐默认区间: 按月=上个月, 按天=最近7天
         Object.assign(this.filter, dimension === 'month' ? lastMonthRange() : last7DaysRange());
+        this.cache.clear();
         this.syncDimensionButtons();
         this.buildPickers();
         this.load();
@@ -168,6 +176,7 @@ const StatDataSummaryApp = {
                     this.filter.startDate = fmtDate(new Date(sy, sm - 1, 1));
                     this.filter.endDate = fmtDate(new Date(ey, em, 0));
                     this.tableState.currentPage = 1;
+                    this.cache.clear();
                     this.load();
                 }
             });
@@ -182,6 +191,7 @@ const StatDataSummaryApp = {
                         this.filter.startDate = fmtDate(selectedDates[0]);
                         this.filter.endDate = fmtDate(selectedDates[1]);
                         this.tableState.currentPage = 1;
+                        this.cache.clear();
                         this.load();
                     }
                 }
@@ -189,7 +199,7 @@ const StatDataSummaryApp = {
         }
     },
 
-    async load() {
+    async load(force) {
         const tab = currentTab();
         const body = { tab: this.filter.tab };
         if (tab.time) {
@@ -201,8 +211,19 @@ const StatDataSummaryApp = {
             body.page = this.tableState.currentPage;
             body.pageSize = this.tableState.pageSize;
         }
+        const cacheKey = JSON.stringify(body);
         try {
-            const data = await apiRequest('reports.stat.data-summary', 'endpoint', body);
+            let data;
+            if (!force && this.cache.has(cacheKey)) {
+                data = this.cache.get(cacheKey);
+            } else {
+                data = await apiRequest('reports.stat.data-summary', 'endpoint', body);
+                // 简单FIFO上限, 防止长时间使用内存膨胀
+                if (this.cache.size >= 60) {
+                    this.cache.delete(this.cache.keys().next().value);
+                }
+                this.cache.set(cacheKey, data || {});
+            }
             this.lastResponse = data || {};
             if (tab.paged) {
                 // 后端分页: 总行数以响应为准, 翻页重新请求
@@ -279,18 +300,21 @@ const StatDataSummaryApp = {
             Object.keys(cfg).every(k => !this.headerFilter[k] || r[k] === this.headerFilter[k]));
     },
 
-    /** 表头筛选下拉: 固定选项, 或从全量数据去重(已选值失效则回退全部) */
-    headerFilterHtml(key, all) {
+    /** 表头筛选列: 标题+箭头, 点击弹菜单; 选中值替换标题显示, 默认(全部)显示原列名 */
+    headerFilterHtml(key, all, label) {
         const fixed = HEADER_FILTER_CONFIG[this.filter.tab][key].options;
         const opts = fixed || [...new Set(all.map(r => r[key]).filter(v => v !== '' && v != null))];
         if (this.headerFilter[key] && !opts.includes(this.headerFilter[key])) {
             this.headerFilter[key] = '';
         }
         const cur = this.headerFilter[key];
-        return `<select class="form-select form-select-sm table-head-filter" data-filter="${key}">
-            <option value="">全部</option>` +
-            opts.map(o => `<option value="${esc(o)}"${o === cur ? ' selected' : ''}>${esc(o)}</option>`).join('') +
-            `</select>`;
+        const items = [''].concat(opts).map(o =>
+            `<div class="th-filter-opt${o === cur ? ' sel' : ''}" data-val="${esc(o)}">${o === '' ? '全部' : esc(o)}</div>`
+        ).join('');
+        return `<th class="th-filter${cur ? ' active' : ''}" data-filter="${key}">
+            <span>${esc(cur || label)}</span><i class="bi bi-caret-down-fill"></i>
+            <div class="th-filter-menu">${items}</div>
+        </th>`;
     },
 
     renderTable(columns, list) {
@@ -312,7 +336,7 @@ const StatDataSummaryApp = {
         head.innerHTML = columns.length
             ? '<tr>' + columns.map(c => {
                 if (filterCfg && filterCfg[c.key]) {
-                    return `<th>${esc(c.label)}${this.headerFilterHtml(c.key, list || [])}</th>`;
+                    return this.headerFilterHtml(c.key, list || [], c.label);
                 }
                 if (sortableCols.includes(c.key)) {
                     const active = this.sortState.key === c.key;
@@ -333,11 +357,19 @@ const StatDataSummaryApp = {
                 this.refreshPage();
             });
         });
-        head.querySelectorAll('.table-head-filter').forEach(sel => {
-            sel.addEventListener('change', () => {
-                this.headerFilter[sel.dataset.filter] = sel.value;
-                this.tableState.currentPage = 1;
-                this.refreshPage();
+        head.querySelectorAll('.th-filter').forEach(th => {
+            th.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const opt = e.target.closest('.th-filter-opt');
+                if (opt) {
+                    this.headerFilter[th.dataset.filter] = opt.dataset.val;
+                    this.tableState.currentPage = 1;
+                    this.refreshPage();
+                    return;
+                }
+                const wasOpen = th.classList.contains('open');
+                head.querySelectorAll('.th-filter.open').forEach(x => x.classList.remove('open'));
+                if (!wasOpen) th.classList.add('open');
             });
         });
         if (!columns.length || !all.length) {
@@ -352,12 +384,13 @@ const StatDataSummaryApp = {
         body.innerHTML = rows.map(row =>
             '<tr>' + columns.map(c => `<td>${esc(row[c.key])}</td>`).join('') + '</tr>'
         ).join('') + this.totalRowsHtml(columns, rows, all);
+        this.fixTotalRowSticky(body);
     },
 
-    /** 数量列合计行: 本页合计+总合计(总合计按表头筛选后的全量) */
+    /** 数量列合计行: 本页合计+总合计(总合计按表头筛选后的全量), sticky吸附表格底部 */
     totalRowsHtml(columns, pageRows, all) {
         if (!columns.some(c => c.sum)) return '';
-        const sumRow = (list, label) => '<tr class="table-light fw-bold">'
+        const sumRow = (list, label) => '<tr class="table-light fw-bold stat-total-row">'
             + columns.map((c, i) => {
                 if (i === 0) return `<td>${label}</td>`;
                 if (!c.sum) return '<td></td>';
@@ -365,6 +398,15 @@ const StatDataSummaryApp = {
                 return `<td>${Math.round(s * 100) / 100}</td>`;
             }).join('') + '</tr>';
         return sumRow(pageRows, '本页合计') + sumRow(all, '总合计');
+    },
+
+    /** 合计首行bottom=次行高, 两行叠放吸附底部 */
+    fixTotalRowSticky(body) {
+        const rows = body.querySelectorAll('.stat-total-row');
+        if (rows.length === 2) {
+            const h = rows[1].offsetHeight;
+            rows[0].querySelectorAll('td').forEach(td => { td.style.bottom = h + 'px'; });
+        }
     },
 
     renderPager() {

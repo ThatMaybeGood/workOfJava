@@ -14,8 +14,17 @@
         #tabFilter { flex-wrap: wrap; row-gap: 6px; }
         #tabFilter .service-tab { padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
         .stat-value .stat-unit { font-size: 12px; font-weight: 400; }
-        /* 表头内嵌筛选下拉(drug-examine页签) */
-        .table-head-filter { width: auto; min-width: 96px; margin: 4px auto 0; font-weight: 400; }
+        /* 表头筛选列: 标题+箭头, 点击弹菜单, 选中值替换标题 */
+        #statTableHead .th-filter { cursor: pointer; user-select: none; white-space: nowrap; position: relative; }
+        #statTableHead .th-filter i { margin-left: 3px; font-size: 10px; }
+        #statTableHead .th-filter.active { color: #0d6efd; }
+        .th-filter-menu { display: none; position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+            background: #fff; border: 1px solid #dee2e6; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.15);
+            min-width: 96px; padding: 4px 0; z-index: 5; }
+        .th-filter.open .th-filter-menu { display: block; }
+        .th-filter-opt { padding: 4px 12px; font-weight: 400; text-align: left; cursor: pointer; }
+        .th-filter-opt:hover { background: #f1f3f5; }
+        .th-filter-opt.sel { color: #0d6efd; font-weight: 600; }
         /* 可点击排序列头 */
         #statTableHead .th-sortable { cursor: pointer; user-select: none; white-space: nowrap; }
         #statTableHead .th-sortable i { margin-left: 3px; font-size: 11px; }
@@ -29,6 +38,8 @@
         #tableRow .table-responsive { flex: 1; min-height: 0; overflow: auto; }
         #tableRow .pagination-wrapper { margin-top: 0; padding: 8px 0 2px; }
         #statTable thead th { position: sticky; top: 0; z-index: 2; }
+        /* 合计两行吸附表格底部(首行bottom由JS按次行高设置) */
+        #statTable .stat-total-row td { position: sticky; bottom: 0; z-index: 1; }
     </style>
 </head>
 <body>
@@ -44,6 +55,9 @@
                     <input type="checkbox" id="mockToggle" checked>
                     <span class="mock-status" id="mockStatus">Mock</span>
                 </label>
+                <button class="btn btn-outline-primary btn-sm" id="refreshBtn" title="清除当前条件缓存并重新查询">
+                    <i class="bi bi-arrow-clockwise me-1"></i>刷新
+                </button>
                 <button class="btn btn-primary btn-sm" id="exportBtn">
                     <i class="bi bi-download me-1"></i>导出Excel
                 </button>
