@@ -45,11 +45,17 @@ public interface StatDataSummaryMapper {
     List<Map<String, Object>> bt9ReturnNoRegPaged(@Param("startDate") String startDate, @Param("endDate") String endDate,
                                                   @Param("startRow") int startRow, @Param("endRow") int endRow);
 
+    /** bt9 分析tab： 退号未再挂号(汇总: 是/否数量) */
+    Map<String, Object> bt9ReturnNoRegSummary(@Param("startDate") String startDate, @Param("endDate") String endDate);
+
     /** bt9 分析tab： 退号未再挂号(总数) */
     long bt9ReturnNoRegCount(@Param("startDate") String startDate, @Param("endDate") String endDate);
 
     /** bt10 分析tab： 先后支付退号 */
     List<Map<String, Object>> bt10PayReturn(@Param("startDate") String startDate, @Param("endDate") String endDate);
+
+    /** bt11 分析tab： 科室候诊时长(汇总) */
+    Map<String, Object> bt11DeptWaitOverall(@Param("startDate") String startDate, @Param("endDate") String endDate);
 
     /** bt11 分析tab： 科室候诊时长 */
     List<Map<String, Object>> bt11DeptWaitTime(@Param("startDate") String startDate, @Param("endDate") String endDate);
@@ -59,5 +65,11 @@ public interface StatDataSummaryMapper {
 
     /** bt13 分析tab： 复诊预约量 */
     List<Map<String, Object>> bt13RecheckAppt();
+
+    /** bt14 分析tab： 中西药审核情况(汇总) */
+    Map<String, Object> bt14DrugExamineOverall(@Param("startDate") String startDate, @Param("endDate") String endDate);
+
+    /** bt14 分析tab： 中西药审核情况(按日) */
+    List<Map<String, Object>> bt14DrugExamineDaily(@Param("startDate") String startDate, @Param("endDate") String endDate);
 
 }

@@ -51,8 +51,8 @@ public class StatDataSummaryHisServiceImpl implements StatDataSummaryHisService 
 
         List<StatColumn> columns = new ArrayList<>();
         columns.add(new StatColumn("itemDate", "日期"));
-        columns.add(new StatColumn("unitCnt", "出诊单元数"));
-        columns.add(new StatColumn("labelCnt", "出诊标签数"));
+        columns.add(new StatColumn("unitCnt", "出诊单元数", true));
+        columns.add(new StatColumn("labelCnt", "出诊标签数", true));
 
         StatDataSummaryResponse resp = new StatDataSummaryResponse();
         resp.setColumns(columns);

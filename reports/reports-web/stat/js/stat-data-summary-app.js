@@ -1,5 +1,5 @@
 /**
- * 运营数据统计页面主逻辑(13个页签单接口, body.tab 区分)
+ * 运营数据统计页面主逻辑(14个页签单接口, body.tab 区分)
  */
 
 /** 页签定义: time=是否按时间筛选, paged=是否后端分页 */
@@ -16,10 +16,28 @@ const TABS = [
     { id: 'pay-return',        label: '先后支付退号',     time: true,  paged: false },
     { id: 'dept-wait-time',    label: '科室候诊时长',     time: true,  paged: false },
     { id: 'appt-success',      label: '预约成功挂号量',   time: true,  paged: false },
-    { id: 'recheck-appt',      label: '复诊预约量',       time: false, paged: false }
+    { id: 'recheck-appt',      label: '复诊预约量',       time: false, paged: false },
+    { id: 'drug-examine',      label: '中西药审核情况',   time: true,  paged: false }
 ];
 
 const CARD_ICONS = ['blue', 'green', 'purple', 'cyan', 'orange'];
+
+/** 表头筛选配置(按页签): options固定选项, 缺省则从当前数据去重 */
+const HEADER_FILTER_CONFIG = {
+    'drug-examine': {
+        natureName: { options: ['西药', '中药', '中医药饮'] },
+        statusName: { options: ['未审核', '审核通过', '审核不通过', '申诉中'] }
+    },
+    'pay-return': {
+        deptName: {}
+    }
+};
+
+/** 列头可点击排序(升/降切换)的列 */
+const SORTABLE_COLUMNS = {
+    'doctor-response': ['responseDuration'],
+    'rx-audit-time': ['avgMinutes']
+};
 
 function fmtDate(d) {
     return d.getFullYear() + '-' +
@@ -61,6 +79,10 @@ function currentTab() {
 
 const StatDataSummaryApp = {
     filter: Object.assign({ tab: TABS[0].id, dimension: 'month' }, lastMonthRange()),
+    /** 表头筛选(drug-examine/pay-return页签): 列key -> 选中值 */
+    headerFilter: {},
+    /** 列头排序: key=排序列, dir=asc/desc */
+    sortState: { key: null, dir: 'asc' },
     tableState: { currentPage: 1, pageSize: 10, total: 0 },
     monthPicker: null,
     dayPicker: null,
@@ -100,6 +122,8 @@ const StatDataSummaryApp = {
         if (this.filter.tab === tabId) return;
         this.filter.tab = tabId;
         this.tableState.currentPage = 1;
+        this.headerFilter = {};
+        this.sortState = { key: null, dir: 'asc' };
         document.querySelectorAll('#tabFilter .service-tab').forEach(b =>
             b.classList.toggle('active', b.dataset.tab === tabId));
         this.buildPickers();
@@ -247,27 +271,100 @@ const StatDataSummaryApp = {
         }).join('');
     },
 
+    /** 按表头筛选值过滤(全量在前端) */
+    applyHeaderFilter(list) {
+        const cfg = HEADER_FILTER_CONFIG[this.filter.tab];
+        if (!cfg) return list || [];
+        return (list || []).filter(r =>
+            Object.keys(cfg).every(k => !this.headerFilter[k] || r[k] === this.headerFilter[k]));
+    },
+
+    /** 表头筛选下拉: 固定选项, 或从全量数据去重(已选值失效则回退全部) */
+    headerFilterHtml(key, all) {
+        const fixed = HEADER_FILTER_CONFIG[this.filter.tab][key].options;
+        const opts = fixed || [...new Set(all.map(r => r[key]).filter(v => v !== '' && v != null))];
+        if (this.headerFilter[key] && !opts.includes(this.headerFilter[key])) {
+            this.headerFilter[key] = '';
+        }
+        const cur = this.headerFilter[key];
+        return `<select class="form-select form-select-sm table-head-filter" data-filter="${key}">
+            <option value="">全部</option>` +
+            opts.map(o => `<option value="${esc(o)}"${o === cur ? ' selected' : ''}>${esc(o)}</option>`).join('') +
+            `</select>`;
+    },
+
     renderTable(columns, list) {
         const head = document.getElementById('statTableHead');
         const body = document.getElementById('statTableBody');
         columns = columns || [];
-        const all = list || [];
+        const filterCfg = HEADER_FILTER_CONFIG[this.filter.tab];
+        const sortableCols = SORTABLE_COLUMNS[this.filter.tab] || [];
+        let all = this.applyHeaderFilter(list);
+        if (this.sortState.key && sortableCols.includes(this.sortState.key)) {
+            const dir = this.sortState.dir === 'desc' ? -1 : 1;
+            const key = this.sortState.key;
+            all = all.slice().sort((a, b) => ((parseFloat(a[key]) || 0) - (parseFloat(b[key]) || 0)) * dir);
+        }
+        if (!currentTab().paged) {
+            this.tableState.total = all.length;
+        }
         const rows = this.pagedList(all);
         head.innerHTML = columns.length
-            ? '<tr>' + columns.map(c => `<th>${esc(c.label)}</th>`).join('') + '</tr>'
+            ? '<tr>' + columns.map(c => {
+                if (filterCfg && filterCfg[c.key]) {
+                    return `<th>${esc(c.label)}${this.headerFilterHtml(c.key, list || [])}</th>`;
+                }
+                if (sortableCols.includes(c.key)) {
+                    const active = this.sortState.key === c.key;
+                    const icon = active ? (this.sortState.dir === 'desc' ? 'bi-arrow-down' : 'bi-arrow-up') : 'bi-arrow-down-up';
+                    return `<th class="th-sortable${active ? ' active' : ''}" data-sort="${c.key}">${esc(c.label)}<i class="bi ${icon}"></i></th>`;
+                }
+                return `<th>${esc(c.label)}</th>`;
+            }).join('') + '</tr>'
             : '';
+        head.querySelectorAll('.th-sortable').forEach(th => {
+            th.addEventListener('click', () => {
+                const key = th.dataset.sort;
+                if (this.sortState.key === key) {
+                    this.sortState.dir = this.sortState.dir === 'asc' ? 'desc' : 'asc';
+                } else {
+                    this.sortState = { key, dir: 'asc' };
+                }
+                this.refreshPage();
+            });
+        });
+        head.querySelectorAll('.table-head-filter').forEach(sel => {
+            sel.addEventListener('change', () => {
+                this.headerFilter[sel.dataset.filter] = sel.value;
+                this.tableState.currentPage = 1;
+                this.refreshPage();
+            });
+        });
         if (!columns.length || !all.length) {
             body.innerHTML = `<tr><td colspan="${Math.max(columns.length, 1)}" class="text-center text-secondary py-4">暂无数据</td></tr>`;
             return;
         }
         if (!rows.length) {
-            // 数据变少后当前页码越界(如切换筛选后), 回到第一页重渲
+            // 数据变少后当前页码越界(如切换筛选后), 回到第一页重渲; 传原始list保证科室等数据去重选项不缩水
             this.tableState.currentPage = 1;
-            return this.renderTable(columns, all);
+            return this.renderTable(columns, list);
         }
         body.innerHTML = rows.map(row =>
             '<tr>' + columns.map(c => `<td>${esc(row[c.key])}</td>`).join('') + '</tr>'
-        ).join('');
+        ).join('') + this.totalRowsHtml(columns, rows, all);
+    },
+
+    /** 数量列合计行: 本页合计+总合计(总合计按表头筛选后的全量) */
+    totalRowsHtml(columns, pageRows, all) {
+        if (!columns.some(c => c.sum)) return '';
+        const sumRow = (list, label) => '<tr class="table-light fw-bold">'
+            + columns.map((c, i) => {
+                if (i === 0) return `<td>${label}</td>`;
+                if (!c.sum) return '<td></td>';
+                const s = list.reduce((acc, r) => acc + (parseFloat(r[c.key]) || 0), 0);
+                return `<td>${Math.round(s * 100) / 100}</td>`;
+            }).join('') + '</tr>';
+        return sumRow(pageRows, '本页合计') + sumRow(all, '总合计');
     },
 
     renderPager() {
@@ -310,7 +407,8 @@ const StatDataSummaryApp = {
             alert('暂无可导出的数据');
             return;
         }
-        const rows = (resp.list || []).map(row => resp.columns.map(c => row[c.key] == null ? '' : row[c.key]));
+        const rows = this.applyHeaderFilter(resp.list || [])
+            .map(row => resp.columns.map(c => row[c.key] == null ? '' : row[c.key]));
         const ws = XLSX.utils.aoa_to_sheet([resp.columns.map(c => c.label)].concat(rows));
         ws['!cols'] = resp.columns.map(() => ({ wch: 18 }));
         const wb = XLSX.utils.book_new();

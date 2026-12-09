@@ -192,41 +192,100 @@
           AND a.out_call_date &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
     </select>
 
-    <!-- bt9 分析tab： 退号未再挂号(分页, 有序子查询包一层再编ROWNUM)。原SQL关联条件笔误(g=g恒真)已改为 gg=g -->
+    <!-- bt9 分析tab： 退号未再挂号(分页)。按退号时间归期, 退号后1个月内是否再挂号; refund/succ各扫一次哈希连接, GROUP BY收敛配对 -->
     <select id="bt9ReturnNoRegPaged" resultType="java.util.LinkedHashMap">
+        WITH refund AS (
+            SELECT g.order_id,
+                   g.user_name,
+                   t.create_user,
+                   t.out_call_date,
+                   TRUNC(g.order_back_time) AS back_date,
+                   t.doctor_name,
+                   g.lock_operator,
+                   DECODE(t.add_scheduler_flag, '1', '预约加号', '其他') AS add_flag,
+                   g.cancel_reason,
+                   DECODE(g.order_status, '3', '挂号', '5', '退号', '6', '退号') AS order_status
+              FROM powerrsp.rsp_order_info t
+              JOIN powerrsp.public_order_master g ON g.order_id = t.order_id
+             WHERE g.order_back_time &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
+               AND g.order_back_time &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
+               AND t.create_user IS NOT NULL
+               AND g.order_status IN ('5', '6')
+        ),
+        succ AS (
+            SELECT DISTINCT
+                   tt.create_user,
+                   tt.out_call_date
+              FROM powerrsp.rsp_order_info tt
+              JOIN powerrsp.public_order_master gg ON gg.order_id = tt.order_id
+             WHERE gg.order_status NOT IN ('5', '6')
+               AND tt.create_user IS NOT NULL
+               AND tt.out_call_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
+               AND tt.out_call_date &lt;= ADD_MONTHS(TO_DATE(#{endDate}, 'YYYY-MM-DD'), 1)
+        )
         SELECT * FROM (
             SELECT inner9.*, ROWNUM AS rn FROM ( -- 行号
-                SELECT g.USER_NAME AS userName, -- 患者姓名
-                       g.CREATE_USER AS createUser, -- 创建人
-                       t.out_call_date AS outCallDate, -- 应诊日期
-                       t.DOCTOR_NAME AS doctorName, -- 医生姓名
-                       g.LOCK_OPERATOR AS lockOperator, -- 锁号操作员
-                       DECODE(t.ADD_SCHEDULER_FLAG, '1', '预约加号', '其他') AS addFlag, -- 加号标志
-                       g.cancel_reason AS cancelReason, -- 取消原因
-                       DECODE(g.order_status, '3', '挂号', '5', '退号', '6', '退号') AS orderStatus -- 订单状态
-                FROM powerrsp.rsp_order_info t
-                JOIN powerrsp.public_order_master g ON g.order_id = t.order_id
-                WHERE t.out_call_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
-                  AND t.out_call_date &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
-                  AND t.queue_num IS NOT NULL
-                  AND g.confirm_operator IS NOT NULL
-                  AND g.order_status IN ('5', '6')
-                  AND NOT EXISTS (
-                        SELECT 1
-                        FROM powerrsp.rsp_order_info tt
-                        JOIN powerrsp.public_order_master gg ON gg.order_id = tt.order_id
-                        WHERE tt.out_call_date &gt;= t.out_call_date
-                          AND tt.out_call_date &lt;= ADD_MONTHS(t.out_call_date, 1)
-                          AND tt.queue_num IS NOT NULL
-                          AND gg.confirm_operator IS NOT NULL
-                          AND gg.order_status IN ('3')
-                          AND gg.CREATE_USER = g.CREATE_USER
-                  )
-                ORDER BY t.out_call_date DESC
+                SELECT r.user_name AS userName, -- 患者姓名
+                       r.create_user AS createUser, -- 建档ID
+                       r.out_call_date AS outCallDate, -- 就诊日期
+                       r.back_date AS backDate, -- 退号日期
+                       r.doctor_name AS doctorName, -- 就诊医生
+                       r.lock_operator AS lockOperator, -- 挂号员
+                       r.add_flag AS addFlag, -- 加号标志
+                       r.cancel_reason AS cancelReason, -- 取消原因
+                       r.order_status AS orderStatus, -- 状态
+                       MIN(s.out_call_date) AS reRegDate, -- 退号后1个月内最早再挂号日
+                       CASE WHEN MIN(s.out_call_date) IS NOT NULL THEN '是' ELSE '否' END AS reRegFlag -- 是否再挂号
+                  FROM refund r
+                  LEFT JOIN succ s
+                         ON s.create_user = r.create_user
+                        AND s.out_call_date &gt;= r.back_date
+                        AND s.out_call_date &lt;= ADD_MONTHS(r.back_date, 1)
+                 GROUP BY r.order_id, r.user_name, r.create_user, r.out_call_date, r.back_date,
+                          r.doctor_name, r.lock_operator, r.add_flag, r.cancel_reason, r.order_status
+                 ORDER BY r.back_date DESC, r.out_call_date DESC
             ) inner9
             WHERE ROWNUM &lt;= #{endRow}
         )
         WHERE rn &gt;= #{startRow}
+    </select>
+
+    <!-- bt9 分析tab： 退号未再挂号(汇总: 是/否数量) -->
+    <select id="bt9ReturnNoRegSummary" resultType="java.util.LinkedHashMap">
+        WITH refund AS (
+            SELECT g.order_id,
+                   t.create_user,
+                   TRUNC(g.order_back_time) AS back_date
+              FROM powerrsp.rsp_order_info t
+              JOIN powerrsp.public_order_master g ON g.order_id = t.order_id
+             WHERE g.order_back_time &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
+               AND g.order_back_time &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
+               AND t.create_user IS NOT NULL
+               AND g.order_status IN ('5', '6')
+        ),
+        succ AS (
+            SELECT DISTINCT
+                   tt.create_user,
+                   tt.out_call_date
+              FROM powerrsp.rsp_order_info tt
+              JOIN powerrsp.public_order_master gg ON gg.order_id = tt.order_id
+             WHERE gg.order_status NOT IN ('5', '6')
+               AND tt.create_user IS NOT NULL
+               AND tt.out_call_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
+               AND tt.out_call_date &lt;= ADD_MONTHS(TO_DATE(#{endDate}, 'YYYY-MM-DD'), 1)
+        )
+        SELECT COUNT(1) AS totalCnt, -- 退号总数
+               SUM(CASE WHEN x.re_reg_date IS NOT NULL THEN 1 ELSE 0 END) AS reYesCnt, -- 再挂号数
+               SUM(CASE WHEN x.re_reg_date IS NULL THEN 1 ELSE 0 END) AS reNoCnt -- 未再挂号数
+        FROM (
+            SELECT MIN(s.out_call_date) AS re_reg_date
+              FROM refund r
+              LEFT JOIN succ s
+                     ON s.create_user = r.create_user
+                    AND s.out_call_date &gt;= r.back_date
+                    AND s.out_call_date &lt;= ADD_MONTHS(r.back_date, 1)
+             GROUP BY r.order_id
+        ) x
     </select>
 
     <!-- bt9 分析tab： 退号未再挂号(总数) -->
@@ -234,22 +293,10 @@
         SELECT COUNT(1)
         FROM powerrsp.rsp_order_info t
         JOIN powerrsp.public_order_master g ON g.order_id = t.order_id
-        WHERE t.out_call_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
-          AND t.out_call_date &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
-          AND t.queue_num IS NOT NULL
-          AND g.confirm_operator IS NOT NULL
+        WHERE g.order_back_time &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
+          AND g.order_back_time &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
+          AND t.create_user IS NOT NULL
           AND g.order_status IN ('5', '6')
-          AND NOT EXISTS (
-                SELECT 1
-                FROM powerrsp.rsp_order_info tt
-                JOIN powerrsp.public_order_master gg ON gg.order_id = tt.order_id
-                WHERE tt.out_call_date &gt;= t.out_call_date
-                  AND tt.out_call_date &lt;= ADD_MONTHS(t.out_call_date, 1)
-                  AND tt.queue_num IS NOT NULL
-                  AND gg.confirm_operator IS NOT NULL
-                  AND gg.order_status IN ('3')
-                  AND gg.CREATE_USER = g.CREATE_USER
-          )
     </select>
 
     <!-- bt10 分析tab： 先后支付退号 -->
@@ -266,10 +313,21 @@
           AND t.out_call_date &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
           AND t.queue_num IS NOT NULL
           AND g.confirm_operator IS NOT NULL
-          AND t.HIS_DEPART_CODE IN ('220520', '220550', '222520')
           AND g.PAY_MODULE IN ('before_pay', 'after_pay')
         GROUP BY t.HIS_DEPART_CODE, t.DEPART_NAME, g.PAY_MODULE
         ORDER BY t.HIS_DEPART_CODE, g.PAY_MODULE
+    </select>
+
+    <!-- bt11 分析tab： 科室候诊时长(汇总) -->
+    <select id="bt11DeptWaitOverall" resultType="java.util.LinkedHashMap">
+        SELECT ROUND(AVG((ro.reception_time - ro.create_time) * 24 * 60), 1) AS waitMinutes, -- 候诊时长(分钟)
+               ROUND(AVG((NVL(ro.reply_date, ro.valid_time) - ro.reception_time) * 24 * 60), 1) AS receptMinutes -- 接诊时长(分钟)
+        FROM powerihsp_register_order ro
+        JOIN public_order_master om ON ro.order_id = om.order_id
+        WHERE ro.out_date &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
+          AND ro.out_date &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
+          AND ro.reception_time IS NOT NULL
+          AND ro.order_status IN (5, 6, 4)
     </select>
 
     <!-- bt11 分析tab： 科室候诊时长 -->
@@ -318,6 +376,30 @@
         WHERE a.PAR_ID != '67390375171764056933972'
         GROUP BY a.DEPART_CODE, d.DEPART_NAME, a.PAR_ID, b.doctor_name, a.CREATE_USER
         ORDER BY a.DEPART_CODE, a.PAR_ID
+    </select>
+
+    <!-- bt14 分析tab： 中西药审核情况(汇总) -->
+    <select id="bt14DrugExamineOverall" resultType="java.util.LinkedHashMap">
+        SELECT COUNT(CASE WHEN t.prescription_nature = 1 AND t.examine_status = 1 THEN 1 END) AS tcmPassCnt, -- 中药审核通过数
+               COUNT(CASE WHEN t.prescription_nature = 1 AND t.examine_status = 2 THEN 1 END) AS tcmFailCnt, -- 中药审核不通过数
+               COUNT(CASE WHEN t.prescription_nature = 0 AND t.examine_status = 1 THEN 1 END) AS wmPassCnt, -- 西药审核通过数
+               COUNT(CASE WHEN t.prescription_nature = 0 AND t.examine_status = 2 THEN 1 END) AS wmFailCnt -- 西药审核不通过数
+        FROM powerihsp_outp_drug_master t
+        WHERE t.create_time &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
+          AND t.create_time &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
+    </select>
+
+    <!-- bt14 分析tab： 中西药审核情况(按日) -->
+    <select id="bt14DrugExamineDaily" resultType="java.util.LinkedHashMap">
+        SELECT TRUNC(t.create_time) AS itemDate, -- 日期
+               DECODE(t.prescription_nature, 0, '西药', 1, '中药', 2, '中医药饮', '其他') AS natureName, -- 中西药
+               DECODE(t.examine_status, 0, '未审核', 1, '审核通过', 2, '审核不通过', 3, '申诉中', '其他') AS statusName, -- 审核情况
+               COUNT(1) AS cnt -- 处方数
+        FROM powerihsp_outp_drug_master t
+        WHERE t.create_time &gt;= TO_DATE(#{startDate}, 'YYYY-MM-DD')
+          AND t.create_time &lt; TO_DATE(#{endDate}, 'YYYY-MM-DD') + 1
+        GROUP BY TRUNC(t.create_time), t.prescription_nature, t.examine_status
+        ORDER BY itemDate DESC, t.prescription_nature, t.examine_status
     </select>
 
 </mapper>

@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -48,25 +49,39 @@ public class StatDataSummaryServiceImpl implements StatDataSummaryService {
         String endDate = noTime ? null : fmt(rangeEnd(request));
 
         switch (tab) {
-            case "special-express":
-                return table(cols(col("itemDate", "日期"), col("expressCnt", "快递数量"), col("specialCnt", "特色制剂快递数量")),
-                        statDataSummaryMapper.bt1SpecialExpress(startDate, endDate));
-            case "no-accept-long":
-                return table(cols(col("deptCode", "科室编码"), col("deptName", "科室"), col("doctorName", "医生"),
-                                col("closeReason", "关闭原因"), col("cnt", "数量")),
-                        statDataSummaryMapper.bt2NoAcceptLong(startDate, endDate));
-            case "no-accept-24h":
-                return table(cols(col("deptCode", "科室编码"), col("deptName", "科室"), col("doctorName", "医生"),
-                                col("cancelReason", "关闭原因"), col("cnt", "数量")),
-                        statDataSummaryMapper.bt3NoAccept24h(startDate, endDate));
-            case "doctor-response":
-                return table(cols(col("rankNum", "排名"), col("doctorCode", "医生工号"), col("doctorName", "医生"),
-                                col("responseDuration", "响应时间(分钟)")),
-                        statDataSummaryMapper.bt4DoctorResponse());
+            case "special-express": {
+                List<Map<String, Object>> raw = statDataSummaryMapper.bt1SpecialExpress(startDate, endDate);
+                StatDataSummaryResponse resp = table(cols(col("itemDate", "日期"), sumCol("expressCnt", "快递数量"), sumCol("specialCnt", "特色制剂快递数量")), raw);
+                resp.setCards(cards(card("快递总量", sumColumn(raw, "expressCnt"), "单"),
+                        card("特色制剂快递总量", sumColumn(raw, "specialCnt"), "单")));
+                return resp;
+            }
+            case "no-accept-long": {
+                List<Map<String, Object>> raw = statDataSummaryMapper.bt2NoAcceptLong(startDate, endDate);
+                StatDataSummaryResponse resp = table(cols(col("deptCode", "科室编码"), col("deptName", "科室"), col("doctorName", "医生"),
+                                col("closeReason", "关闭原因"), sumCol("cnt", "数量")), raw);
+                resp.setCards(cards(card("长时间不接诊总量", sumColumn(raw, "cnt"), "单")));
+                return resp;
+            }
+            case "no-accept-24h": {
+                List<Map<String, Object>> raw = statDataSummaryMapper.bt3NoAccept24h(startDate, endDate);
+                StatDataSummaryResponse resp = table(cols(col("deptCode", "科室编码"), col("deptName", "科室"), col("doctorName", "医生"),
+                                col("cancelReason", "关闭原因"), sumCol("cnt", "数量")), raw);
+                resp.setCards(cards(card("超时未接诊总量", sumColumn(raw, "cnt"), "单")));
+                return resp;
+            }
+            case "doctor-response": {
+                List<Map<String, Object>> raw = statDataSummaryMapper.bt4DoctorResponse();
+                StatDataSummaryResponse resp = table(cols(col("rankNum", "排名"), col("doctorCode", "医生工号"), col("doctorName", "医生"),
+                                col("responseDuration", "响应时间(分钟)")), raw);
+                resp.setCards(cards(card("上榜医生数", String.valueOf(raw == null ? 0 : raw.size()), "人"),
+                        card("平均响应时间", avgColumn(raw, "responseDuration"), "分钟")));
+                return resp;
+            }
             case "rx-audit-time": {
                 Map<String, Object> overall = statDataSummaryMapper.bt5RxAuditOverall(startDate, endDate);
                 StatDataSummaryResponse resp = table(
-                        cols(col("itemDate", "日期"), col("cnt", "审核处方数"), col("avgMinutes", "平均审核时长(分钟)")),
+                        cols(col("itemDate", "日期"), sumCol("cnt", "审核处方数"), col("avgMinutes", "平均审核时长(分钟)")),
                         statDataSummaryMapper.bt5RxAuditDaily(startDate, endDate));
                 resp.setCards(cards(card("审核处方数", num(overall.get("CNT")), "张"),
                         card("平均审核时长", num(overall.get("AVGMINUTES")), "分钟")));
@@ -77,8 +92,8 @@ public class StatDataSummaryServiceImpl implements StatDataSummaryService {
             case "patient-eval": {
                 Map<String, Object> overall = statDataSummaryMapper.bt7EvalOverall(startDate, endDate);
                 StatDataSummaryResponse resp = table(
-                        cols(col("itemDate", "日期"), col("totalCnt", "评价数"), col("lowCnt", "低于5星"),
-                                col("contentCnt", "有评语"), col("contentLowCnt", "有评语低于5星")),
+                        cols(col("itemDate", "日期"), sumCol("totalCnt", "评价数"), sumCol("lowCnt", "低于5星"),
+                                sumCol("contentCnt", "有评语"), sumCol("contentLowCnt", "有评语低于5星")),
                         statDataSummaryMapper.bt7EvalDaily(startDate, endDate));
                 resp.setCards(cards(card("评价总数", num(overall.get("TOTALCNT")), "条"),
                         card("低于5星", num(overall.get("LOWCNT")), "条"),
@@ -86,34 +101,75 @@ public class StatDataSummaryServiceImpl implements StatDataSummaryService {
                         card("有评语低于5星", num(overall.get("CONTENTLOWCNT")), "条")));
                 return resp;
             }
-            case "cancel-reason":
-                return paged(cols(col("deptName", "科室"), col("doctorName", "医生"), col("outCallDate", "出诊日期"),
+            case "cancel-reason": {
+                long total = statDataSummaryMapper.bt8CancelReasonCount(startDate, endDate);
+                StatDataSummaryResponse resp = paged(cols(col("deptName", "科室"), col("doctorName", "医生"), col("outCallDate", "出诊日期"),
                                 col("createUser", "建档ID"), col("userName", "姓名"), col("cancelReason", "取消原因"),
                                 col("sex", "性别"), col("birthday", "出生日期"), col("age", "年龄")),
                         statDataSummaryMapper.bt8CancelReasonPaged(startDate, endDate, startRow(page, pageSize), endRow(page, pageSize)),
-                        statDataSummaryMapper.bt8CancelReasonCount(startDate, endDate), page, pageSize);
-            case "return-no-reg":
-                return paged(cols(col("userName", "姓名"), col("createUser", "建档ID"), col("outCallDate", "就诊日期"),
-                                col("doctorName", "就诊医生"), col("lockOperator", "挂号员"), col("addFlag", "加号标志"),
-                                col("cancelReason", "取消原因"), col("orderStatus", "状态")),
+                        total, page, pageSize);
+                resp.setCards(cards(card("取消记录总数", String.valueOf(total), "条")));
+                return resp;
+            }
+            case "return-no-reg": {
+                long total = statDataSummaryMapper.bt9ReturnNoRegCount(startDate, endDate);
+                Map<String, Object> summary = statDataSummaryMapper.bt9ReturnNoRegSummary(startDate, endDate);
+                StatDataSummaryResponse resp = paged(cols(col("userName", "姓名"), col("createUser", "建档ID"), col("outCallDate", "就诊日期"),
+                                col("backDate", "退号日期"), col("doctorName", "就诊医生"), col("lockOperator", "挂号员"),
+                                col("addFlag", "加号标志"), col("cancelReason", "取消原因"), col("orderStatus", "状态"),
+                                col("reRegDate", "再挂号日期"), col("reRegFlag", "是否再挂号")),
                         statDataSummaryMapper.bt9ReturnNoRegPaged(startDate, endDate, startRow(page, pageSize), endRow(page, pageSize)),
-                        statDataSummaryMapper.bt9ReturnNoRegCount(startDate, endDate), page, pageSize);
-            case "pay-return":
-                return table(cols(col("deptCode", "科室编码"), col("deptName", "科室"), col("payType", "支付类型"),
-                                col("payCnt", "支付人数"), col("returnCnt", "当日退号数")),
-                        statDataSummaryMapper.bt10PayReturn(startDate, endDate));
-            case "dept-wait-time":
-                return table(cols(col("deptCode", "科室编码"), col("deptName", "科室"),
+                        total, page, pageSize);
+                resp.setCards(cards(card("退号总数", num(summary.get("TOTALCNT")), "条"),
+                        card("退号后再挂号", num(summary.get("REYESCNT")), "条"),
+                        card("退号未再挂号", num(summary.get("RENOCNT")), "条")));
+                return resp;
+            }
+            case "pay-return": {
+                List<Map<String, Object>> raw = statDataSummaryMapper.bt10PayReturn(startDate, endDate);
+                StatDataSummaryResponse resp = table(cols(col("deptCode", "科室编码"), col("deptName", "科室"), col("payType", "支付类型"),
+                                sumCol("payCnt", "支付人数"), sumCol("returnCnt", "当日退号数")), raw);
+                resp.setCards(cards(card("先支付支付人数", sumByPayType(raw, "先支付", "payCnt"), "人"),
+                        card("先支付退号数", sumByPayType(raw, "先支付", "returnCnt"), "人"),
+                        card("后支付支付人数", sumByPayType(raw, "后支付", "payCnt"), "人"),
+                        card("后支付退号数", sumByPayType(raw, "后支付", "returnCnt"), "人")));
+                return resp;
+            }
+            case "dept-wait-time": {
+                Map<String, Object> overall = statDataSummaryMapper.bt11DeptWaitOverall(startDate, endDate);
+                StatDataSummaryResponse resp = table(cols(col("deptCode", "科室编码"), col("deptName", "科室"),
                                 col("waitMinutes", "平均候诊时长(分钟)"), col("receptMinutes", "平均接诊时长(分钟)")),
                         statDataSummaryMapper.bt11DeptWaitTime(startDate, endDate));
-            case "appt-success":
-                return table(cols(col("outCallDate", "就诊日期"), col("deptCode", "科室编码"), col("deptName", "科室"),
-                                col("cnt", "预约成功量")),
-                        statDataSummaryMapper.bt12ApptSuccess(startDate, endDate));
-            case "recheck-appt":
-                return table(cols(col("deptCode", "科室编码"), col("deptName", "科室"), col("parId", "医生工号"),
-                                col("doctorName", "医生"), col("createUser", "操作员"), col("cnt", "预约量")),
-                        statDataSummaryMapper.bt13RecheckAppt());
+                resp.setCards(cards(card("平均候诊时长", num(overall.get("WAITMINUTES")), "分钟"),
+                        card("平均接诊时长", num(overall.get("RECEPTMINUTES")), "分钟")));
+                return resp;
+            }
+            case "appt-success": {
+                List<Map<String, Object>> raw = statDataSummaryMapper.bt12ApptSuccess(startDate, endDate);
+                StatDataSummaryResponse resp = table(cols(col("outCallDate", "就诊日期"), col("deptCode", "科室编码"), col("deptName", "科室"),
+                                sumCol("cnt", "预约成功量")), raw);
+                resp.setCards(cards(card("预约成功总量", sumColumn(raw, "cnt"), "个")));
+                return resp;
+            }
+            case "recheck-appt": {
+                List<Map<String, Object>> raw = statDataSummaryMapper.bt13RecheckAppt();
+                StatDataSummaryResponse resp = table(cols(col("deptCode", "科室编码"), col("deptName", "科室"), col("parId", "医生工号"),
+                                col("doctorName", "医生"), col("createUser", "操作员"), sumCol("cnt", "预约量")), raw);
+                resp.setCards(cards(card("复诊预约总量", sumColumn(raw, "cnt"), "个")));
+                return resp;
+            }
+            case "drug-examine": {
+                Map<String, Object> overall = statDataSummaryMapper.bt14DrugExamineOverall(startDate, endDate);
+                StatDataSummaryResponse resp = table(
+                        cols(col("itemDate", "日期"), col("natureName", "中西药"), col("statusName", "审核情况"),
+                                sumCol("cnt", "处方数")),
+                        statDataSummaryMapper.bt14DrugExamineDaily(startDate, endDate));
+                resp.setCards(cards(card("中药审核通过", num(overall.get("TCMPASSCNT")), "张"),
+                        card("中药审核不通过", num(overall.get("TCMFAILCNT")), "张"),
+                        card("西药审核通过", num(overall.get("WMPASSCNT")), "张"),
+                        card("西药审核不通过", num(overall.get("WMFAILCNT")), "张")));
+                return resp;
+            }
             default:
                 log.warn("[运营数据统计] 未知页签: {}", tab);
                 return new StatDataSummaryResponse();
@@ -156,6 +212,11 @@ public class StatDataSummaryServiceImpl implements StatDataSummaryService {
 
     private StatColumn col(String key, String label) {
         return new StatColumn(key, label);
+    }
+
+    /** 数量列(前端渲染合计行) */
+    private StatColumn sumCol(String key, String label) {
+        return new StatColumn(key, label, true);
     }
 
     private List<StatColumn> cols(StatColumn... columns) {
@@ -222,6 +283,52 @@ public class StatDataSummaryServiceImpl implements StatDataSummaryService {
             }
         }
         return null;
+    }
+
+    /** 求某数值列平均(保留1位小数) */
+    private String avgColumn(List<Map<String, Object>> raw, String key) {
+        BigDecimal sum = BigDecimal.ZERO;
+        int n = 0;
+        if (raw != null) {
+            for (Map<String, Object> r : raw) {
+                Object v = pick(r, key);
+                if (v instanceof Number) {
+                    sum = sum.add(new BigDecimal(String.valueOf(v)));
+                    n++;
+                }
+            }
+        }
+        return n == 0 ? "0" : sum.divide(BigDecimal.valueOf(n), 1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+    }
+
+    /** 汇总某数值列 */
+    private String sumColumn(List<Map<String, Object>> raw, String key) {
+        BigDecimal sum = BigDecimal.ZERO;
+        if (raw != null) {
+            for (Map<String, Object> r : raw) {
+                Object v = pick(r, key);
+                if (v instanceof Number) {
+                    sum = sum.add(new BigDecimal(String.valueOf(v)));
+                }
+            }
+        }
+        return sum.stripTrailingZeros().toPlainString();
+    }
+
+    /** 按支付类型汇总明细数值列 */
+    private String sumByPayType(List<Map<String, Object>> raw, String payType, String valKey) {
+        BigDecimal sum = BigDecimal.ZERO;
+        if (raw != null) {
+            for (Map<String, Object> r : raw) {
+                if (payType.equals(pick(r, "payType"))) {
+                    Object v = pick(r, valKey);
+                    if (v instanceof Number) {
+                        sum = sum.add(new BigDecimal(String.valueOf(v)));
+                    }
+                }
+            }
+        }
+        return sum.stripTrailingZeros().toPlainString();
     }
 
     /** 数值去尾零 */

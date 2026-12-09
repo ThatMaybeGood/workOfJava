@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 运营数据统计 - 响应体(13个页签通用结构)
+ * 运营数据统计 - 响应体(14个页签通用结构)
  */
 @Data
 public class StatDataSummaryResponse implements Serializable {
@@ -82,6 +82,8 @@ public class StatDataSummaryResponse implements Serializable {
         private String key;
         /** 表头文案 */
         private String label;
+        /** 是否数量列(前端据此渲染本页合计/总合计行) */
+        private boolean sum;
 
         public StatColumn() {
         }
@@ -89,6 +91,12 @@ public class StatDataSummaryResponse implements Serializable {
         public StatColumn(String key, String label) {
             this.key = key;
             this.label = label;
+        }
+
+        public StatColumn(String key, String label, boolean sum) {
+            this.key = key;
+            this.label = label;
+            this.sum = sum;
         }
     }
 
