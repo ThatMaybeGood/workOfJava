@@ -58,3 +58,26 @@ CREATE TABLE tr_hrap_opd_waiting_time (
 );
 
 COMMENT ON TABLE tr_hrap_opd_waiting_time IS '门诊候诊时长源表(按科室, 表格平均等候时长取数)';
+
+-- ============================================================
+-- 2026-12-10 出诊单元两列注释校准(仅注释, 无结构变更)
+-- 抽数侧两列写反: unit_*_effective 实际存的是出诊单元总数, unit_*_total 实际存的是有效出诊单元。
+-- 报表侧(OutpatientOperationMapper / 服务JDBC直查)已按实际语义互换读取, 列名保持不变;
+-- 若抽数侧将来改正, 需同步去掉报表侧的互换。
+-- ============================================================
+COMMENT ON COLUMN TR_OUTP_OP.unit_famous_effective   IS '名医出诊单元总数(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_famous_total       IS '名医有效出诊单元(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_special_effective  IS '特需出诊单元总数(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_special_total      IS '特需有效出诊单元(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_known_effective    IS '知名专家出诊单元总数(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_known_total        IS '知名专家有效出诊单元(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_a_effective        IS '专家A出诊单元总数(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_a_total            IS '专家A有效出诊单元(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_b_effective        IS '专家B出诊单元总数(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_b_total            IS '专家B有效出诊单元(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_ordinary_effective IS '普通出诊单元总数(抽数侧写反)';
+COMMENT ON COLUMN TR_OUTP_OP.unit_ordinary_total     IS '普通有效出诊单元(抽数侧写反)';
+
+-- 验证: EFFECTIVE 列注释应为"总数", TOTAL 列注释应为"有效"
+SELECT column_name, comments FROM user_col_comments
+WHERE table_name = 'TR_OUTP_OP' AND column_name LIKE 'UNIT_%' ORDER BY column_name;

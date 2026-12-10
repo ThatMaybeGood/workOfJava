@@ -157,18 +157,19 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
                 "SUM(NVL(a.expert_a, 0)) AS expertA, " +
                 "SUM(NVL(a.expert_b, 0)) AS expertB, " +
                 "SUM(NVL(a.ordinary, 0)) AS ordinary, " +
-                "SUM(NVL(a.unit_famous_effective, 0)) AS unitFamousEffective, " +
-                "SUM(NVL(a.unit_famous_total, 0)) AS unitFamousTotal, " +
-                "SUM(NVL(a.unit_special_effective, 0)) AS unitSpecialEffective, " +
-                "SUM(NVL(a.unit_special_total, 0)) AS unitSpecialTotal, " +
-                "SUM(NVL(a.unit_known_effective, 0)) AS unitKnownEffective, " +
-                "SUM(NVL(a.unit_known_total, 0)) AS unitKnownTotal, " +
-                "SUM(NVL(a.unit_a_effective, 0)) AS unitAEffective, " +
-                "SUM(NVL(a.unit_a_total, 0)) AS unitATotal, " +
-                "SUM(NVL(a.unit_b_effective, 0)) AS unitBEffective, " +
-                "SUM(NVL(a.unit_b_total, 0)) AS unitBTotal, " +
-                "SUM(NVL(a.unit_ordinary_effective, 0)) AS unitOrdinaryEffective, " +
-                "SUM(NVL(a.unit_ordinary_total, 0)) AS unitOrdinaryTotal, " +
+                // 出诊单元: 抽数侧两列写反, effective列实际存的是出诊单元总数, 按实际语义互换读取
+                "SUM(NVL(a.unit_famous_total, 0)) AS unitFamousEffective, " +
+                "SUM(NVL(a.unit_famous_effective, 0)) AS unitFamousTotal, " +
+                "SUM(NVL(a.unit_special_total, 0)) AS unitSpecialEffective, " +
+                "SUM(NVL(a.unit_special_effective, 0)) AS unitSpecialTotal, " +
+                "SUM(NVL(a.unit_known_total, 0)) AS unitKnownEffective, " +
+                "SUM(NVL(a.unit_known_effective, 0)) AS unitKnownTotal, " +
+                "SUM(NVL(a.unit_a_total, 0)) AS unitAEffective, " +
+                "SUM(NVL(a.unit_a_effective, 0)) AS unitATotal, " +
+                "SUM(NVL(a.unit_b_total, 0)) AS unitBEffective, " +
+                "SUM(NVL(a.unit_b_effective, 0)) AS unitBTotal, " +
+                "SUM(NVL(a.unit_ordinary_total, 0)) AS unitOrdinaryEffective, " +
+                "SUM(NVL(a.unit_ordinary_effective, 0)) AS unitOrdinaryTotal, " +
                 "SUM(NVL(a.appointment_total, 0)) AS appointmentTotal, " +
                 "SUM(NVL(a.appointment_count, 0)) AS appointmentCount, " +
                 "SUM(NVL(a.self_pay_total, 0)) AS selfPayTotal, " +
@@ -209,18 +210,19 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
                 "SUM(NVL(expert_a, 0)) AS expertA, " +
                 "SUM(NVL(expert_b, 0)) AS expertB, " +
                 "SUM(NVL(ordinary, 0)) AS ordinary, " +
-                "SUM(NVL(unit_famous_effective, 0)) AS unitFamousEffective, " +
-                "SUM(NVL(unit_famous_total, 0)) AS unitFamousTotal, " +
-                "SUM(NVL(unit_special_effective, 0)) AS unitSpecialEffective, " +
-                "SUM(NVL(unit_special_total, 0)) AS unitSpecialTotal, " +
-                "SUM(NVL(unit_known_effective, 0)) AS unitKnownEffective, " +
-                "SUM(NVL(unit_known_total, 0)) AS unitKnownTotal, " +
-                "SUM(NVL(unit_a_effective, 0)) AS unitAEffective, " +
-                "SUM(NVL(unit_a_total, 0)) AS unitATotal, " +
-                "SUM(NVL(unit_b_effective, 0)) AS unitBEffective, " +
-                "SUM(NVL(unit_b_total, 0)) AS unitBTotal, " +
-                "SUM(NVL(unit_ordinary_effective, 0)) AS unitOrdinaryEffective, " +
-                "SUM(NVL(unit_ordinary_total, 0)) AS unitOrdinaryTotal, " +
+                // 出诊单元: 抽数侧两列写反, effective列实际存的是出诊单元总数, 按实际语义互换读取
+                "SUM(NVL(unit_famous_total, 0)) AS unitFamousEffective, " +
+                "SUM(NVL(unit_famous_effective, 0)) AS unitFamousTotal, " +
+                "SUM(NVL(unit_special_total, 0)) AS unitSpecialEffective, " +
+                "SUM(NVL(unit_special_effective, 0)) AS unitSpecialTotal, " +
+                "SUM(NVL(unit_known_total, 0)) AS unitKnownEffective, " +
+                "SUM(NVL(unit_known_effective, 0)) AS unitKnownTotal, " +
+                "SUM(NVL(unit_a_total, 0)) AS unitAEffective, " +
+                "SUM(NVL(unit_a_effective, 0)) AS unitATotal, " +
+                "SUM(NVL(unit_b_total, 0)) AS unitBEffective, " +
+                "SUM(NVL(unit_b_effective, 0)) AS unitBTotal, " +
+                "SUM(NVL(unit_ordinary_total, 0)) AS unitOrdinaryEffective, " +
+                "SUM(NVL(unit_ordinary_effective, 0)) AS unitOrdinaryTotal, " +
                 "SUM(NVL(appointment_total, 0)) AS appointmentTotal, " +
                 "SUM(NVL(appointment_count, 0)) AS appointmentCount, " +
                 "SUM(NVL(return_visits, 0)) AS returnVisits, " +
