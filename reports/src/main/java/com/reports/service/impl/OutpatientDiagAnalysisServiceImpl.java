@@ -135,10 +135,7 @@ public class OutpatientDiagAnalysisServiceImpl implements OutpatientDiagAnalysis
 
         DiagAnalysisOverview ov = new DiagAnalysisOverview();
         ov.setTotalCount(all.stream().mapToLong(DiagRankItem::getDiagCount).sum());
-        ov.setVisitCount((long) (ov.getTotalCount() * 0.92));
         ov.setDistinctDiagCount((long) topList.size());
-        ov.setTopDiagName(topList.isEmpty() ? "-" : topList.get(0).getDiagName());
-        ov.setTopDiagCount(topList.isEmpty() ? 0L : topList.get(0).getDiagCount());
         resp.setOverview(ov);
 
         int page = request.getPage() == null ? 1 : request.getPage();

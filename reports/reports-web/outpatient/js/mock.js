@@ -1544,10 +1544,7 @@ const MockService = {
                     data: {
                         overview: {
                             totalCount: list.reduce((s, r) => s + r.diagCount, 0),
-                            visitCount: Math.round(list.reduce((s, r) => s + r.diagCount, 0) * 0.92),
-                            distinctDiagCount: topList.length,
-                            topDiagName: topList[0] ? topList[0].diagName : '-',
-                            topDiagCount: topList[0] ? topList[0].diagCount : 0
+                            distinctDiagCount: topList.length
                         },
                         diagNameOptions: ['高血压', '急性上呼吸道感染', '2型糖尿病', '慢性胃炎', '眩晕病', '腰痛', '心绞痛'],
                         topList,

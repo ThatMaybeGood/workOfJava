@@ -93,3 +93,26 @@ SELECT column_name, data_type, nullable, comments
 FROM user_col_comments c JOIN user_tab_cols t ON t.table_name = c.table_name AND t.column_name = c.column_name
 WHERE c.table_name = 'TR_OUTP_DIAG_DTL'
 ORDER BY t.column_id;
+
+-- ============================================================
+-- 2026-12-14 版本块：改为默认数据源(master)直查 poweretl_ods.bi_diagnose，不再新建中间表
+-- ============================================================
+-- 1) 上方 TR_OUTP_DIAG_DTL 建表步骤已废弃，未执行过可直接跳过；若已建表且确认无其他用途可手动清理：
+-- DROP TABLE TR_OUTP_DIAG_DTL;
+-- 2) 若默认数据源账号(powerihsp)查询提示表或视图不存在(ORA-00942)，需由DBA授权：
+-- GRANT SELECT ON poweretl_ods.bi_diagnose TO powerihsp;
+
+-- 3) 验证：字段结构与门诊诊断汇总抽样(近7天)
+SELECT column_name, data_type FROM all_tab_cols
+WHERE owner = 'POWERETL_ODS' AND table_name = 'BI_DIAGNOSE'
+ORDER BY column_id;
+
+SELECT TO_CHAR(trade_date, 'YYYY-MM-DD') AS stat_date,
+       diag_name,
+       SUM(NVL(diag_total, 0)) AS diag_count
+FROM poweretl_ods.bi_diagnose
+WHERE trade_date >= TRUNC(SYSDATE) - 6
+  AND trade_date <  TRUNC(SYSDATE) + 1
+GROUP BY trade_date, diag_name
+ORDER BY trade_date DESC, diag_count DESC
+FETCH FIRST 20 ROWS ONLY;
