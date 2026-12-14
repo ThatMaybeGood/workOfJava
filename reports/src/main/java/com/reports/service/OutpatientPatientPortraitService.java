@@ -10,6 +10,9 @@ import java.util.List;
  */
 public interface OutpatientPatientPortraitService {
 
+    /** 查询建档量与门诊量汇总 */
+    PortraitSummary querySummary(OutpatientPatientPortraitRequest request);
+
     /**
      * 查询年龄分析
      */

@@ -39,6 +39,26 @@ public class OutpatientPatientPortraitServiceImpl implements OutpatientPatientPo
     }
 
     @Override
+    public PortraitSummary querySummary(OutpatientPatientPortraitRequest request) {
+        log.info("查询患者画像汇总卡片，mode={}", dataConfig.getMode());
+        if (!dataConfig.isMybatisPlus()) {
+            PortraitSummary mock = new PortraitSummary();
+            mock.setArchiveCount(2560L);
+            mock.setOutpatientCount(1980L);
+            return mock;
+        }
+        try {
+            PortraitSummary summary = patientPortraitMapper.querySummary(
+                    sqlDay(request.getStartDate()), sqlDay(request.getEndDate()),
+                    request.getPatientType(), request.getDeptCode(), request.getDeptName());
+            return summary != null ? summary : new PortraitSummary();
+        } catch (Exception e) {
+            log.warn("查询患者画像汇总卡片失败", e);
+            return new PortraitSummary();
+        }
+    }
+
+    @Override
     public AgeAnalysis queryAgeAnalysis(OutpatientPatientPortraitRequest request) {
         log.info("查询患者画像年龄分析，mode={}", dataConfig.getMode());
         if (dataConfig.isMock()) {

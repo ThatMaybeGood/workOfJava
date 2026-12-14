@@ -14,6 +14,30 @@ const ReportAPI = {
     },
 
     /**
+     * 获取候诊排行分析（概览 + 科室排行，单次请求）
+     * method: reports.outp.outpatient-waiting-rank
+     */
+    getWaitingRankStats(params) {
+        return apiRequest('reports.outp.outpatient-waiting-rank', 'endpoint', params);
+    },
+
+    /**
+     * 获取挂号接诊时段分析（概览 + 趋势图 + 医生矩阵，单次请求）
+     * method: reports.outp.outpatient-recept-slot
+     */
+    getReceptSlotStats(params) {
+        return apiRequest('reports.outp.outpatient-recept-slot', 'endpoint', params);
+    },
+
+    /**
+     * 获取门诊诊断分析（概览 + TOP柱状图 + 汇总表格，单次请求）
+     * method: reports.outp.outpatient-diag-analysis
+     */
+    getDiagAnalysisStats(params) {
+        return apiRequest('reports.outp.outpatient-diag-analysis', 'endpoint', params);
+    },
+
+    /**
      * 导出 Excel
      * method: reports.outp.outpatient-operation
      */

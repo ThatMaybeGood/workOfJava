@@ -138,6 +138,7 @@ class PatientPortraitController {
                 deptCode: this.state.deptCode
             });
             this.lastChartData = body || {};
+            this.renderSummary(body && body.summary, body && body.ageAnalysis);
             this.renderCharts(this.lastChartData);
         } catch (error) {
             console.error('Load patient portrait data failed:', error);
@@ -154,19 +155,22 @@ class PatientPortraitController {
         }
     }
 
+    renderSummary(summary, ageData) {
+        const isOutpatient = this.state.patientType !== 'inp';
+        const sum = arr => (arr || []).reduce((s, v) => s + (Number(v) || 0), 0);
+        const archiveVal = summary && summary.archiveCount != null ? summary.archiveCount : sum(ageData && ageData.archiveData);
+        const outpatientVal = summary && summary.outpatientCount != null ? summary.outpatientCount : sum(ageData && ageData.outpatientData);
+        document.getElementById('archiveTotal').textContent = Number(archiveVal || 0).toLocaleString();
+        document.getElementById('outpatientTotal').textContent = Number(outpatientVal || 0).toLocaleString();
+        const cardCol = document.getElementById('outpatientCardCol');
+        if (cardCol) cardCol.style.display = isOutpatient ? '' : 'none';
+    }
+
     renderAgeChart(ageData) {
         const categories = (ageData && ageData.categories) ? ageData.categories : [];
         const archiveData = (ageData && ageData.archiveData) ? ageData.archiveData : [];
         const outpatientData = (ageData && ageData.outpatientData) ? ageData.outpatientData : [];
         const isOutpatient = this.state.patientType !== 'inp';
-        // 标题旁显示总数
-        const sum = arr => arr.reduce((s, v) => s + (Number(v) || 0), 0);
-        const totalText = document.getElementById('ageTotalText');
-        if (totalText) {
-            totalText.textContent = isOutpatient
-                ? `（建档量 ${sum(archiveData)} · 门诊量 ${sum(outpatientData)}）`
-                : `（建档量 ${sum(archiveData)}）`;
-        }
         const option = {
             tooltip: {
                 trigger: 'axis',
@@ -248,17 +252,23 @@ class PatientPortraitController {
         const legend = compact
             ? { orient: 'horizontal', bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 }, data: legendData }
             : { orient: 'vertical', right: 10, top: 'center', itemWidth: 10, itemHeight: 10, textStyle: { color: '#595959', fontSize: 12 }, data: legendData };
-        const radius = compact ? ['36%', '56%'] : ['45%', '70%'];
-        const center = compact ? ['50%', '42%'] : ['35%', '55%'];
+        const radius = compact ? ['34%', '52%'] : ['42%', '66%'];
+        const center = compact ? ['50%', '46%'] : ['35%', '58%'];
+        const pieTotal = chartData.reduce((s, item) => s + (Number(item.value) || 0), 0);
         const option = {
             title: {
                 text: title,
+                subtext: `合计 ${pieTotal.toLocaleString()} 人次（占比按本图合计计算）`,
                 left: 'left',
                 top: 0,
                 textStyle: {
                     fontSize: 14,
                     fontWeight: 600,
                     color: '#262626'
+                },
+                subtextStyle: {
+                    fontSize: 11,
+                    color: '#8c8c8c'
                 }
             },
             tooltip: {

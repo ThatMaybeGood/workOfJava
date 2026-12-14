@@ -53,6 +53,7 @@ public class OutpatientPatientPortraitHandler implements ReportHandler<Outpatien
             body = new OutpatientPatientPortraitRequest();
         }
 
+        PortraitSummary summary = outpatientPatientPortraitService.querySummary(body);
         AgeAnalysis ageAnalysis = outpatientPatientPortraitService.queryAgeAnalysis(body);
         List<AnalysisItem> insuranceAnalysis = outpatientPatientPortraitService.queryInsuranceAnalysis(body);
         List<AnalysisItem> identityAnalysis = outpatientPatientPortraitService.queryIdentityAnalysis(body);
@@ -60,6 +61,7 @@ public class OutpatientPatientPortraitHandler implements ReportHandler<Outpatien
         List<AnalysisItem> archiveOriginAnalysis = outpatientPatientPortraitService.queryArchiveOriginAnalysis(body);
 
         OutpatientPatientPortraitResponse response = new OutpatientPatientPortraitResponse();
+        response.setSummary(summary);
         response.setAgeAnalysis(ageAnalysis);
         response.setInsuranceAnalysis(insuranceAnalysis);
         response.setIdentityAnalysis(identityAnalysis);

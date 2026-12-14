@@ -61,10 +61,35 @@
             </div>
         </div>
 
+        <div class="row g-2 stats-row">
+            <div class="col-12 col-md-6">
+                <div class="card stat-card">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="stat-icon blue"><i class="bi bi-person-vcard-fill"></i></div>
+                        <div class="ms-3">
+                            <div class="stat-value text-blue" id="archiveTotal">0</div>
+                            <div class="stat-label">建档量</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-md-6" id="outpatientCardCol">
+                <div class="card stat-card">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="stat-icon orange"><i class="bi bi-hospital-fill"></i></div>
+                        <div class="ms-3">
+                            <div class="stat-value text-orange" id="outpatientTotal">0</div>
+                            <div class="stat-label">门诊量</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="row g-3 mb-3">
             <div class="col-12">
                 <div class="chart-card">
-                    <div class="chart-card-title">患者年龄区间分析<span id="ageTotalText" style="margin-left:12px;font-size:12px;color:#8c8c8c;font-weight:normal;"></span></div>
+                    <div class="chart-card-title">患者年龄区间分析</div>
                     <div id="ageChart" class="age-chart-container"></div>
                 </div>
             </div>

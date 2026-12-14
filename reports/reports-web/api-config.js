@@ -24,6 +24,18 @@ const API_CONFIG = {
             departmentStats: '/api/outpatient/department-stats',
             export: '/api/outpatient/export'
         },
+        // 候诊排行分析
+        'reports.outp.outpatient-waiting-rank': {
+            endpoint: '/api/outpatient/waiting-rank'
+        },
+        // 挂号接诊时段分析
+        'reports.outp.outpatient-recept-slot': {
+            endpoint: '/api/outpatient/recept-slot'
+        },
+        // 门诊诊断分析
+        'reports.outp.outpatient-diag-analysis': {
+            endpoint: '/api/outpatient/diag-analysis'
+        },
         // 门诊收入分析
         'reports.outp.outpatient-revenue': {
             endpoint: '/api/outpatient/revenue-overview',
@@ -361,6 +373,18 @@ function callMockService(methodKey, endpointKey, params) {
         'reports.outp.outpatient-operation': {
             operationStats: (p) => MockService.getOperationStats(p),
             export: (p) => MockService.exportExcel(p)
+        },
+        // 候诊排行分析
+        'reports.outp.outpatient-waiting-rank': {
+            endpoint: (p) => MockService.getWaitingRankStats(p)
+        },
+        // 挂号接诊时段分析
+        'reports.outp.outpatient-recept-slot': {
+            endpoint: (p) => MockService.getReceptSlotStats(p)
+        },
+        // 门诊诊断分析
+        'reports.outp.outpatient-diag-analysis': {
+            endpoint: (p) => MockService.getDiagAnalysisStats(p)
         },
         // 门诊收入分析
         'reports.outp.outpatient-revenue': {

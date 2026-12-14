@@ -38,6 +38,14 @@ const MockService = {
                         overview: {
                             totalVisits: 12536,
                             appointmentRate: '83.10%',
+                            apptRegRate: '75.00%',
+                            apptRegCount: 4200,
+                            totalRegCount: 5600,
+                            grossVisits: 13236,
+                            returnVisits: 700,
+                            treatCount: 11200,
+                            selfSettleCount: 6319,
+                            selfPayTotal: 11200,
                             visitCount: 112,
                             examRate: '56.50%',
                             efficiency: 27.5,
@@ -169,10 +177,16 @@ const MockService = {
             '眩晕门诊', '戒烟门诊', '伤口造口门诊', 'PICC门诊', '糖尿病门诊'
         ];
 
-        return deptNames.map((deptName, index) => ({
+        return deptNames.map((deptName, index) => {
+            const apptRegCount = 120 + Math.floor(Math.random() * 60);
+            const totalRegCount = apptRegCount + 20 + Math.floor(Math.random() * 60);
+            return {
             deptName,
             totalVisits: 350 + Math.floor(Math.random() * 100),
             appointmentRate: (60 + Math.random() * 25).toFixed(2) + '%',
+            apptRegRate: (apptRegCount * 100 / totalRegCount).toFixed(2) + '%',
+            apptRegCount,
+            totalRegCount,
             visitCount: 25 + Math.floor(Math.random() * 15),
             examRate: (70 + Math.random() * 20).toFixed(2) + '%',
             efficiency: (20 + Math.random() * 15).toFixed(2),
@@ -196,7 +210,8 @@ const MockService = {
             unitBTotal: 4,
             unitOrdinaryEffective: Math.floor(Math.random() * 4),
             unitOrdinaryTotal: 4
-        }));
+            };
+        });
     },
 
     /**
@@ -331,11 +346,18 @@ const MockService = {
     getPatientPortraitData(params = {}) {
         return new Promise((resolve) => {
             setTimeout(() => {
-                const patientType = params.patientType || 'outpatient';
+                const patientType = params.patientType || 'outp';
+                const isOutp = patientType === 'outp' || patientType === 'outpatient';
+                const age = this.generateAgeAnalysisData(isOutp ? 'outpatient' : 'inpatient');
+                const sum = arr => arr.reduce((s, v) => s + v, 0);
                 resolve({
                     code: 200,
                     data: {
-                        ageAnalysis: this.generateAgeAnalysisData(patientType),
+                        summary: {
+                            archiveCount: sum(age.archiveData),
+                            outpatientCount: sum(age.outpatientData)
+                        },
+                        ageAnalysis: age,
                         insuranceAnalysis: this.generateInsuranceAnalysisData(),
                         identityAnalysis: this.generateIdentityAnalysisData(),
                         registerOriginAnalysis: this.generateOriginAnalysisData(),
@@ -1417,6 +1439,124 @@ const MockService = {
         });
     },
 
+
+    /**
+     * 候诊排行分析（概览 + 科室排行）
+     */
+    getWaitingRankStats(params = {}) {
+        return new Promise((resolve) => {
+            setTimeout(() => {
+                const depts = [
+                    ['0501', '眼科门诊'], ['0401', '儿科门诊'], ['0301', '妇科门诊'],
+                    ['0205', '肝胆胰外科门诊'], ['0204', '心脏血管外科门诊'], ['0203', '神经外科门诊'],
+                    ['0202', '泌尿外科门诊'], ['0201', '骨科门诊'], ['0105', '肾内科门诊'],
+                    ['0104', '神经内科门诊'], ['0103', '消化科门诊'], ['0101', '心血管内科门诊']
+                ];
+                const all = depts.map(([deptCode, deptName], i) => ({
+                    rankNum: i + 1,
+                    deptCode,
+                    deptName,
+                    avgWaitingTime: Math.round((18.5 + i * 2.3) * 100) / 100,
+                    waitingCount: 12 + i
+                }));
+                let filtered = all;
+                if (params.deptCode) filtered = all.filter(d => d.deptCode === params.deptCode);
+                if (params.deptName) filtered = filtered.filter(d => d.deptName.includes(params.deptName));
+                const sortField = params.sortField || 'avgWaitingTime';
+                const dir = params.sortDir === 'desc' ? -1 : 1;
+                filtered.sort((a, b) => {
+                    if (a[sortField] < b[sortField]) return -1 * dir;
+                    if (a[sortField] > b[sortField]) return 1 * dir;
+                    return a.rankNum - b.rankNum;
+                });
+                const page = params.page || 1;
+                const pageSize = params.pageSize || 10;
+                const start = (page - 1) * pageSize;
+                resolve({
+                    code: 200,
+                    data: {
+                        overview: { avgWaitingTime: 26.80, waitingCount: 142 },
+                        table: {
+                            list: filtered.slice(start, start + pageSize),
+                            total: filtered.length,
+                            page,
+                            pageSize
+                        }
+                    }
+                });
+            }, 200);
+        });
+    },
+
+    /**
+     * 挂号接诊时段分析（概览 + 分时段趋势 + 医生×时段矩阵）
+     */
+    getReceptSlotStats(params = {}) {
+        return new Promise((resolve) => {
+            setTimeout(() => {
+                const slots = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'];
+                const regCounts = [180, 260, 230, 150, 60, 140, 190, 170, 110, 65, 20];
+                const receptCounts = [90, 170, 240, 210, 120, 110, 160, 185, 135, 70, 10];
+                resolve({
+                    code: 200,
+                    data: {
+                        chart: { slots, regCounts, receptCounts }
+                    }
+                });
+            }, 200);
+        });
+    },
+
+    /**
+     * 门诊诊断分析（概览 + TOP柱状图 + 汇总表格）
+     */
+    getDiagAnalysisStats(params = {}) {
+        return new Promise((resolve) => {
+            setTimeout(() => {
+                const seed = [
+                    ['2026-12-14', '高血压', 320],
+                    ['2026-12-14', '急性上呼吸道感染', 286],
+                    ['2026-12-14', '2型糖尿病', 215],
+                    ['2026-12-13', '高血压', 298],
+                    ['2026-12-13', '慢性胃炎', 178],
+                    ['2026-12-13', '急性上呼吸道感染', 265],
+                    ['2026-12-12', '2型糖尿病', 198],
+                    ['2026-12-12', '高血压', 305],
+                    ['2026-12-12', '眩晕病', 152],
+                    ['2026-12-11', '腰痛', 136],
+                    ['2026-12-11', '高血压', 312],
+                    ['2026-12-11', '心绞痛', 118]
+                ];
+                const list = seed
+                    .map(([statDate, diagName, diagCount]) => ({ statDate, diagName, diagCount }))
+                    .filter(r => !params.diagName || r.diagName === params.diagName);
+                const sumMap = {};
+                list.forEach(r => { sumMap[r.diagName] = (sumMap[r.diagName] || 0) + r.diagCount; });
+                const topN = params.topN == null ? 10 : (params.topN <= 0 ? Infinity : params.topN);
+                const topList = Object.entries(sumMap)
+                    .map(([diagName, diagCount]) => ({ diagName, diagCount }))
+                    .sort((a, b) => b.diagCount - a.diagCount)
+                    .slice(0, topN);
+                const page = params.page || 1, pageSize = params.pageSize || 10;
+                const start = (page - 1) * pageSize;
+                resolve({
+                    code: 200,
+                    data: {
+                        overview: {
+                            totalCount: list.reduce((s, r) => s + r.diagCount, 0),
+                            visitCount: Math.round(list.reduce((s, r) => s + r.diagCount, 0) * 0.92),
+                            distinctDiagCount: topList.length,
+                            topDiagName: topList[0] ? topList[0].diagName : '-',
+                            topDiagCount: topList[0] ? topList[0].diagCount : 0
+                        },
+                        diagNameOptions: ['高血压', '急性上呼吸道感染', '2型糖尿病', '慢性胃炎', '眩晕病', '腰痛', '心绞痛'],
+                        topList,
+                        table: { list: list.slice(start, start + pageSize), total: list.length, page, pageSize }
+                    }
+                });
+            }, 200);
+        });
+    },
 
     /**
      * 导出 Excel（模拟）

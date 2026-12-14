@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>候诊排行分析</title>
+    <link href="../vendor/bootstrap@5.3.2/css/bootstrap.min.css" rel="stylesheet">
+    <link href="../vendor/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="../vendor/flatpickr@4.6.13/css/flatpickr.min.css" rel="stylesheet">
+    <link href="css/style.css" rel="stylesheet">
+    <style>
+        html, body { height: 100%; }
+        body { display: flex; flex-direction: column; overflow: hidden; }
+        body > .container-fluid { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; }
+        #tableSection { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+        #tableSection .table-responsive { flex: 1; min-height: 0; overflow: auto; }
+        #waitingTable thead th { position: sticky; top: 0; z-index: 2; }
+        #tableSection .pagination-wrapper { margin-top: 0; padding-top: 10px; }
+        .filter-btn { font-size: 14px; padding: 5px 14px; }
+        .dept-select { font-size: 14px; padding: 5px 10px; }
+        .month-picker-trigger { font-size: 14px; padding: 5px 10px; }
+        .sortable { cursor: pointer; user-select: none; }
+        .sortable i { margin-left: 3px; font-size: 11px; color: #bfbfbf; }
+        .sortable.asc i.bi-arrow-up, .sortable.desc i.bi-arrow-down { color: #1890ff; }
+        .rank-badge { display: inline-flex; align-items: center; justify-content: center;
+            min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; font-weight: 600; background: #f0f0f0; color: #595959; }
+        .rank-badge.top-1 { background: #fff1f0; color: #cf1322; }
+        .rank-badge.top-2 { background: #fff7e6; color: #d46b08; }
+        .rank-badge.top-3 { background: #e6f7ff; color: #096dd9; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid py-2">
+        <div class="page-title d-flex justify-content-between align-items-center">
+            <div class="d-flex align-items-center">
+                <span class="title-bar"></span>
+                候诊排行分析
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <label class="mock-toggle mb-0">
+                    <span class="mock-label">Mock数据</span>
+                    <input type="checkbox" id="mockToggle" checked>
+                    <span class="mock-status" id="mockStatus">Mock</span>
+                </label>
+                <button class="btn btn-outline-primary btn-sm" id="refreshBtn" title="重新查询当前条件">
+                    <i class="bi bi-arrow-clockwise me-1"></i>刷新
+                </button>
+            </div>
+        </div>
+
+        <div class="filter-section">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="filter-label">统计时间：</span>
+                <div class="filter-buttons" id="timeFilter">
+                    <button class="filter-btn" data-value="lastMonth">近一月</button>
+                    <button class="filter-btn" data-value="lastWeek">近一周</button>
+                    <button class="filter-btn" data-value="yesterday">昨日</button>
+                    <button class="filter-btn active" data-value="today">今日</button>
+                </div>
+                <div class="date-range-picker">
+                    <div class="date-input-wrapper range-wrapper">
+                        <input type="text" class="form-control form-control-sm date-input" id="dateRange" readonly>
+                        <i class="bi bi-calendar date-input-icon"></i>
+                    </div>
+                </div>
+                <span class="filter-label ms-3">科室名称：</span>
+                <select class="form-select form-select-sm dept-select" id="deptSelect">
+                    <option value="" disabled>加载中...</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="row g-2 stats-row">
+            <div class="col-12 col-md-6">
+                <div class="card stat-card">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="stat-icon orange"><i class="bi bi-hourglass-split"></i></div>
+                        <div class="ms-3">
+                            <div class="stat-value text-orange"><span id="avgWaitingTime">0</span><span class="fs-6 fw-normal text-secondary ms-1">分钟</span></div>
+                            <div class="stat-label">平均等候时长 <i class="bi bi-info-circle info-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-placement="top" title="全院口径，按所选日期范围取每日平均等候时长均值，不受科室筛选影响"></i></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-md-6">
+                <div class="card stat-card">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="stat-icon blue"><i class="bi bi-people-fill"></i></div>
+                        <div class="ms-3">
+                            <div class="stat-value text-blue"><span id="waitingCount">0</span><span class="fs-6 fw-normal text-secondary ms-1">人</span></div>
+                            <div class="stat-label">等候人数 <i class="bi bi-info-circle info-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-placement="top" title="全院口径，跨天取日均等候人数，不受科室筛选影响"></i></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-section" id="tableSection">
+            <div class="table-header d-flex justify-content-between align-items-center">
+                <div class="table-title">
+                    <i class="bi bi-bar-chart-steps"></i>各科室候诊时长排行
+                    <i class="bi bi-info-circle info-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-placement="top" title="排名按全院平均等候时长升序计算（最短排第 1），科室筛选仅作用于本表"></i>
+                </div>
+                <button class="btn btn-primary btn-sm" onclick="exportData()"><i class="bi bi-download me-1"></i>导出Excel</button>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-bordered mb-0" id="waitingTable">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="th-group-0 text-center" style="width:90px;">排名</th>
+                            <th class="th-group-0" style="width:130px;">科室编码</th>
+                            <th class="th-group-0 sortable" data-column="deptName">科室名称 <i class="bi bi-arrow-down-up"></i></th>
+                            <th class="th-group-1 sortable asc" data-column="avgWaitingTime">平均等候时长(分钟) <i class="bi bi-arrow-up"></i></th>
+                            <th class="th-group-1 sortable" data-column="waitingCount">等候人数(人) <i class="bi bi-arrow-down-up"></i></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody"></tbody>
+                </table>
+            </div>
+
+            <div class="pagination-wrapper d-flex justify-content-center align-items-center gap-3">
+                <div class="pagination-info"><span id="pageInfo">10条/页 共0条</span></div>
+                <nav aria-label="Page navigation"><ul class="pagination mb-0" id="pagination"></ul></nav>
+                <div class="pagination-controls d-flex align-items-center gap-1">
+                    <select class="form-select form-select-sm" id="pageSizeSelect">
+                        <option value="10" selected>10条/页</option>
+                        <option value="20">20条/页</option>
+                        <option value="50">50条/页</option>
+                    </select>
+                    <span>跳至</span>
+                    <input type="number" class="form-control form-control-sm page-jump-input" id="jumpPage" min="1">
+                    <span>页</span>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="jumpToPage()">确定</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="../vendor/bootstrap@5.3.2/js/bootstrap.bundle.min.js"></script>
+    <script src="../vendor/flatpickr@4.6.13/js/flatpickr.min.js"></script>
+    <script src="../vendor/flatpickr@4.6.13/l10n/zh.js"></script>
+    <script src="../vendor/xlsx@0.18.5/xlsx.full.min.js"></script>
+    <script src="../api-config.js"></script>
+    <script>
+        (function() {
+            const toggle = document.getElementById('mockToggle');
+            const status = document.getElementById('mockStatus');
+            if (toggle && status) {
+                toggle.checked = API_CONFIG.useMock;
+                status.textContent = API_CONFIG.useMock ? 'Mock' : '接口';
+                status.classList.toggle('off', !API_CONFIG.useMock);
+                toggle.addEventListener('change', function() {
+                    setMockMode(this.checked);
+                    status.textContent = this.checked ? 'Mock' : '接口';
+                    status.classList.toggle('off', !this.checked);
+                    location.reload();
+                });
+            }
+        })();
+    </script>
+    <script src="js/mock.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/date-utils.js"></script>
+    <script src="js/dept-select.js"></script>
+    <script src="js/waiting-rank-app.js"></script>
+</body>
+</html>

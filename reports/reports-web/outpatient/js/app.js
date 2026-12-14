@@ -197,6 +197,7 @@ class ReportController {
             'totalVisits': row.totalVisits,
             'appointmentRate': row.appointmentRate,
             'efficiency': row.efficiency,
+            'apptRegRate': row.apptRegRate,
             'visitCount': row.visitCount,
             'famousExpert': row.famousExpert,
             'specialExpert': row.specialExpert,
@@ -254,6 +255,11 @@ class ReportController {
         document.getElementById('visitCount').textContent = safe(data && data.visitCount);
         document.getElementById('examRate').textContent = safeRate(data && data.examRate);
         document.getElementById('efficiency').textContent = safe(data && data.efficiency);
+        const apptRegRateEl = document.getElementById('apptRegRate');
+        if (apptRegRateEl) {
+            apptRegRateEl.textContent = safeRate(data && data.apptRegRate);
+        }
+        this.updateCardTips(data || {});
         document.getElementById('effectiveUnits').textContent = safe(data && data.effectiveUnits);
         document.getElementById('totalUnits').textContent = safe(data && data.totalUnits);
 
@@ -299,6 +305,29 @@ class ReportController {
         }).join('');
     }
 
+    /** 绑定各指标卡片 info 圆圈的悬浮/触碰说明(公式 + 实际分子分母) */
+    updateCardTips(data) {
+        if (typeof bootstrap === 'undefined') return;
+        const fmt = (v) => (Number(v) || 0).toLocaleString();
+        const tips = {
+            totalVisitsTip: `总就诊人次：${fmt(data.grossVisits)} 人<br>退号人次：${fmt(data.returnVisits)} 人<br>门诊量 = 总就诊人次 - 退号人次`,
+            appointmentRateTip: `非窗口挂号数：${fmt(data.treatCount)} 人<br>退号人次：${fmt(data.returnVisits)} 人<br>门诊量：${fmt(data.totalVisits)} 人<br>预约诊疗率 = (非窗口挂号数 - 退号人次) ÷ 门诊量`,
+            apptRegRateTip: `预约挂号数：${fmt(data.apptRegCount)} 人<br>总号数：${fmt(data.totalRegCount)} 人<br>预约挂号率 = 预约挂号数 ÷ 总号数`,
+            visitCountTip: '名医专家 + 特需专家 + 知名专家 + 专家A类 + 专家B类 + 普通门诊 出诊人次之和',
+            examRateTip: `自助结算数：${fmt(data.selfSettleCount)} 笔<br>自助缴费总数：${fmt(data.selfPayTotal)} 笔<br>智慧结算率 = 自助结算数 ÷ 自助缴费总数`,
+            efficiencyTip: '统计周期内全院平均候诊时长（分钟）<br>按日取门诊候诊概览均值汇总',
+            unitTip: '左侧为有效出诊单元数，右侧为出诊单元总数，按各专家类型汇总'
+        };
+        Object.entries(tips).forEach(([id, html]) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.setAttribute('title', html);
+            const oldTip = bootstrap.Tooltip.getInstance(el);
+            if (oldTip) oldTip.dispose();
+            new bootstrap.Tooltip(el);
+        });
+    }
+
     /**
      * 加载表格数据
      */
@@ -339,6 +368,7 @@ class ReportController {
                     <td>${row.totalVisits}</td>
                     <td>${row.appointmentRate}</td>
                     <td>${row.efficiency}</td>
+                    <td title="预约挂号数: ${row.apptRegCount || 0} / 总号数: ${row.totalRegCount || 0}">${row.apptRegRate}</td>
                     <td>${row.visitCount}</td>
                     <td>${row.famousExpert}</td>
                     <td>${row.specialExpert}</td>
@@ -366,6 +396,7 @@ class ReportController {
                     <td>${summary.totalVisits}</td>
                     <td>${summary.appointmentRate}%</td>
                     <td>${summary.efficiency.toFixed(2)}</td>
+                    <td title="预约挂号数: ${summary.apptRegCount} / 总号数: ${summary.totalRegCount}">${summary.apptRegRate}</td>
                     <td>${summary.visitCount}</td>
                     <td>${summary.famousExpert}</td>
                     <td>${summary.specialExpert}</td>
@@ -383,7 +414,7 @@ class ReportController {
                 </tr>
             `;
         } else {
-            html += `<tr><td colspan="18" class="text-center text-muted py-4">暂无数据</td></tr>`;
+            html += `<tr><td colspan="19" class="text-center text-muted py-4">暂无数据</td></tr>`;
         }
 
         tbody.innerHTML = html;
@@ -396,6 +427,8 @@ class ReportController {
         const summary = {
             totalVisits: 0,
             appointmentSum: 0,
+            apptRegCount: 0,
+            totalRegCount: 0,
             efficiencySum: 0,
             visitCount: 0,
             famousExpert: 0,
@@ -423,6 +456,8 @@ class ReportController {
         this.state.data.forEach(row => {
             summary.totalVisits += row.totalVisits;
             summary.appointmentSum += parseFloat(row.appointmentRate);
+            summary.apptRegCount += Number(row.apptRegCount) || 0;
+            summary.totalRegCount += Number(row.totalRegCount) || 0;
             summary.efficiencySum += parseFloat(row.efficiency);
             summary.visitCount += row.visitCount;
             summary.famousExpert += row.famousExpert;
@@ -449,6 +484,9 @@ class ReportController {
 
         const count = this.state.data.length;
         summary.appointmentRate = count > 0 ? (summary.appointmentSum / count).toFixed(2) : 0;
+        summary.apptRegRate = summary.totalRegCount > 0
+            ? (summary.apptRegCount * 100 / summary.totalRegCount).toFixed(2) + '%'
+            : '0.00%';
         summary.efficiency = count > 0 ? (summary.efficiencySum / count) : 0;
 
         return summary;
@@ -547,7 +585,7 @@ function exportData() {
 
     // 表头
     const headers = [
-        '科室', '门诊量', '预约诊疗率', '平均等候时长', '出诊人次',
+        '科室', '门诊量', '预约诊疗率', '平均等候时长', '预约挂号率', '出诊人次',
         '名医专家', '特需专家', '知名专家', '专家A类', '专家B类', '普通门诊',
         '有效出诊单元/出诊单元', '名医专家', '特需专家', '知名专家', '专家A类', '专家B类', '普通门诊'
     ];
@@ -558,6 +596,7 @@ function exportData() {
         row.totalVisits,
         row.appointmentRate,
         row.efficiency,
+        row.apptRegRate,
         row.visitCount,
         row.famousExpert,
         row.specialExpert,
@@ -581,6 +620,7 @@ function exportData() {
         summary.totalVisits,
         summary.appointmentRate + '%',
         summary.efficiency.toFixed(2),
+        summary.apptRegRate,
         summary.visitCount,
         summary.famousExpert,
         summary.specialExpert,
@@ -603,14 +643,14 @@ function exportData() {
 
     // 设置列宽
     ws['!cols'] = [
-        { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 10 },
+        { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 10 },
         { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 },
         { wch: 20 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }
     ];
 
     // 设置表头背景色和样式
     const headerColors = [
-        'FAFAFA', 'E6F7FF', 'E6F7FF', 'E6F7FF', 'E6F7FF', 'F6FFED',
+        'FAFAFA', 'E6F7FF', 'E6F7FF', 'E6F7FF', 'E6F7FF', 'E6F7FF', 'F6FFED',
         'F6FFED', 'F6FFED', 'F6FFED', 'F6FFED', 'F6FFED', 'F6FFED',
         'FFF7E6', 'FFF7E6', 'FFF7E6', 'FFF7E6', 'FFF7E6', 'FFF7E6', 'FFF7E6'
     ];

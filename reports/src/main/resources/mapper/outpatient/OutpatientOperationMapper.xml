@@ -29,6 +29,8 @@
             SUM(NVL(a.unit_ordinary_effective, 0)) AS unitOrdinaryTotal,     -- 普通出诊单元总数
             SUM(NVL(a.appointment_total, 0)) AS appointmentTotal,  -- 预约总数
             SUM(NVL(a.appointment_count, 0)) AS appointmentCount,  -- 预约数
+            SUM(NVL(a.appt_reg_count, 0)) AS apptRegCount,         -- 预约挂号数(预约挂号率分子)
+            SUM(NVL(a.total_reg_count, 0)) AS totalRegCount,       -- 总号数(预约挂号率分母)
             SUM(NVL(a.self_pay_total, 0)) AS selfPayTotal,         -- 自助缴费总数(智慧结算率分母)
             SUM(NVL(a.self_settle_count, 0)) AS selfSettleCount,   -- 自助结算数(智慧结算率分子)
             SUM(NVL(a.return_visits, 0)) AS returnVisits,        -- 复诊人次
@@ -73,6 +75,8 @@
             SUM(NVL(unit_ordinary_effective, 0)) AS unitOrdinaryTotal,     -- 普通出诊单元总数
             SUM(NVL(appointment_total, 0)) AS appointmentTotal,  -- 预约总数
             SUM(NVL(appointment_count, 0)) AS appointmentCount,  -- 预约数
+            SUM(NVL(appt_reg_count, 0)) AS apptRegCount,         -- 预约挂号数(预约挂号率分子)
+            SUM(NVL(total_reg_count, 0)) AS totalRegCount,       -- 总号数(预约挂号率分母)
             SUM(NVL(return_visits, 0)) AS returnVisits,          -- 复诊人次
             SUM(NVL(no_window_count, 0)) AS treatCount,          -- 非窗口挂号数(预约诊疗率分子=本值-退号量)
             MAX(unit) AS unit,                                   -- 出诊单元

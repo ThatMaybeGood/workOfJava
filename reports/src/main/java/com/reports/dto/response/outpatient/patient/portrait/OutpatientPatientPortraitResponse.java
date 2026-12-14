@@ -11,6 +11,7 @@ public class OutpatientPatientPortraitResponse {
 
     private static final long serialVersionUID = 1L;
 
+    private PortraitSummary summary;
     private AgeAnalysis ageAnalysis;
     private List<AnalysisItem> insuranceAnalysis;
     private List<AnalysisItem> identityAnalysis;

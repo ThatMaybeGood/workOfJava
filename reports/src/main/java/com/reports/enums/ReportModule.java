@@ -100,6 +100,7 @@ public enum ReportModule {
     OUTPATIENT_PATIENT_PORTRAIT("患者画像",
             "com.reports.service.OutpatientPatientPortraitService",
             Arrays.asList(
+                    new ReportMethod("querySummary", "查询建档量与门诊量汇总"),
                     new ReportMethod("queryAgeAnalysis", "查询年龄分析"),
                     new ReportMethod("queryInsuranceAnalysis", "查询医保分析"),
                     new ReportMethod("queryIdentityAnalysis", "查询身份分析"),
@@ -125,6 +126,34 @@ public enum ReportModule {
             Arrays.asList(
                     new ReportMethod("queryMaintainList", "查询维护明细"),
                     new ReportMethod("saveMaintain", "保存维护明细")
+            )),
+
+    /**
+     * 候诊排行分析
+     */
+    OUTPATIENT_WAITING_RANK("候诊排行分析",
+            "com.reports.service.OutpatientWaitingRankService",
+            Arrays.asList(
+                    new ReportMethod("queryOverview", "查询候诊概览"),
+                    new ReportMethod("queryDeptRank", "查询科室候诊排行")
+            )),
+
+    /**
+     * 挂号接诊时段分析
+     */
+    OUTPATIENT_RECEPT_SLOT("挂号接诊时段分析",
+            "com.reports.service.OutpatientReceptSlotService",
+            Arrays.asList(
+                    new ReportMethod("queryReport", "查询时段趋势与医生矩阵")
+            )),
+
+    /**
+     * 门诊诊断分析
+     */
+    OUTPATIENT_DIAG_ANALYSIS("门诊诊断分析",
+            "com.reports.service.OutpatientDiagAnalysisService",
+            Arrays.asList(
+                    new ReportMethod("queryReport", "查询诊断分布与汇总排行")
             )),
 
     /**

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>挂号接诊时段分析</title>
+    <link href="../vendor/bootstrap@5.3.2/css/bootstrap.min.css" rel="stylesheet">
+    <link href="../vendor/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="../vendor/flatpickr@4.6.13/css/flatpickr.min.css" rel="stylesheet">
+    <link href="css/style.css" rel="stylesheet">
+    <style>
+        html, body { height: 100%; }
+        body { display: flex; flex-direction: column; }
+        body > .container-fluid { flex: 1; display: flex; flex-direction: column; width: 100%; }
+        .filter-btn { font-size: 14px; padding: 5px 14px; }
+        .dept-select { font-size: 14px; padding: 5px 10px; }
+        #doctorFuzzy { width: 170px; }
+        #chartCard { flex: 1; min-height: 420px; display: flex; flex-direction: column; }
+        #slotChart { flex: 1; min-height: 380px; width: 100%; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid py-2">
+        <div class="page-title d-flex justify-content-between align-items-center">
+            <div class="d-flex align-items-center">
+                <span class="title-bar"></span>
+                挂号接诊时段分析
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <label class="mock-toggle mb-0">
+                    <span class="mock-label">Mock数据</span>
+                    <input type="checkbox" id="mockToggle" checked>
+                    <span class="mock-status" id="mockStatus">Mock</span>
+                </label>
+                <button class="btn btn-outline-primary btn-sm" id="refreshBtn" title="重新查询当前条件">
+                    <i class="bi bi-arrow-clockwise me-1"></i>刷新
+                </button>
+            </div>
+        </div>
+
+        <div class="filter-section">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="filter-label">统计时间：</span>
+                <div class="filter-buttons" id="timeFilter">
+                    <button class="filter-btn" data-value="lastMonth">近一月</button>
+                    <button class="filter-btn" data-value="lastWeek">近一周</button>
+                    <button class="filter-btn" data-value="yesterday">昨日</button>
+                    <button class="filter-btn active" data-value="today">今日</button>
+                </div>
+                <div class="date-range-picker">
+                    <div class="date-input-wrapper range-wrapper">
+                        <input type="text" class="form-control form-control-sm date-input" id="dateRange" readonly>
+                        <i class="bi bi-calendar date-input-icon"></i>
+                    </div>
+                </div>
+                <span class="filter-label ms-3">科室名称：</span>
+                <select class="form-select form-select-sm dept-select" id="deptSelect">
+                    <option value="" disabled>加载中...</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="row g-2 mb-2 flex-1" style="flex:1; min-height:0;">
+            <div class="col-12" style="display:flex; flex-direction:column;">
+                <div class="chart-card" id="chartCard">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div class="chart-card-title mb-0">分时段挂号与接诊人次趋势
+                            <i class="bi bi-info-circle info-icon" tabindex="0" data-bs-toggle="tooltip" data-bs-placement="top" title="整点代表前一小时时段（如 09:00 = 08:00~09:00，早于07:00并入08:00，晚于18:00并入18:00）"></i>
+                        </div>
+                    </div>
+                    <div id="slotChart"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="../vendor/bootstrap@5.3.2/js/bootstrap.bundle.min.js"></script>
+    <script src="../vendor/flatpickr@4.6.13/js/flatpickr.min.js"></script>
+    <script src="../vendor/flatpickr@4.6.13/l10n/zh.js"></script>
+    <script src="../vendor/echarts@5.4.3/echarts.min.js"></script>
+    <script src="../api-config.js"></script>
+    <script>
+        (function() {
+            const toggle = document.getElementById('mockToggle');
+            const status = document.getElementById('mockStatus');
+            if (toggle && status) {
+                toggle.checked = API_CONFIG.useMock;
+                status.textContent = API_CONFIG.useMock ? 'Mock' : '接口';
+                status.classList.toggle('off', !API_CONFIG.useMock);
+                toggle.addEventListener('change', function() {
+                    setMockMode(this.checked);
+                    status.textContent = this.checked ? 'Mock' : '接口';
+                    status.classList.toggle('off', !this.checked);
+                    location.reload();
+                });
+            }
+        })();
+    </script>
+    <script src="js/mock.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/date-utils.js"></script>
+    <script src="js/dept-select.js"></script>
+    <script src="js/recept-slot-app.js"></script>
+</body>
+</html>

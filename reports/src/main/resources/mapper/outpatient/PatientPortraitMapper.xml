@@ -2,6 +2,24 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.reports.mapper.PatientPortraitMapper">
 
+    <!-- 顶部汇总：建档量 / 门诊量 -->
+    <select id="querySummary" resultType="com.reports.dto.response.outpatient.patient.portrait.PortraitSummary">
+        SELECT NVL(SUM(a.archive_count), 0) AS archiveCount,
+               NVL(SUM(a.outpatient_count), 0) AS outpatientCount
+        FROM TR_PAT_PORTRAIT_AGE a
+        LEFT JOIN TR_DEPT_DICT d ON a.dept_code = d.dept_code
+        WHERE a.stat_date BETWEEN #{startDate} AND #{endDate}
+        <if test="patientType != null and patientType != ''">
+            AND a.patient_type = #{patientType}
+        </if>
+        <if test="deptCode != null and deptCode != ''">
+            AND d.dept_code = #{deptCode}
+        </if>
+        <if test="deptName != null and deptName != ''">
+            AND d.dept_name LIKE '%' || #{deptName} || '%'
+        </if>
+    </select>
+
     <!-- ============================================================ -->
     <!-- 查询患者画像年龄分析 -->
     <!-- ============================================================ -->

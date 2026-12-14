@@ -44,6 +44,10 @@ class FuzzySelect {
 
     bind() {
         this.input.addEventListener('focus', () => this.open());
+        // 选中项时mousedown阻止了失焦，输入框仍保持焦点，再点不会触发focus，需靠click重新展开
+        this.input.addEventListener('click', () => {
+            if (this.panel.style.display === 'none') this.open();
+        });
         this.input.addEventListener('input', () => this.renderList(this.input.value));
         this.input.addEventListener('keydown', e => this.onKey(e));
         this.input.addEventListener('blur', () => setTimeout(() => this.onBlur(), 150));
@@ -83,7 +87,9 @@ class FuzzySelect {
     }
 
     open() {
-        this.renderList(this.input.value);
+        // 聚焦先展示完整列表并选中现有文字，避免空值回显文案(如“全部诊断”)把选项过滤空
+        this.renderList('');
+        this.input.select();
         this.panel.style.display = '';
         // 下面放不下就往上弹：弹窗底部那几行往下拉会被 modal 的 overflow 裁掉
         const rect = this.input.getBoundingClientRect();

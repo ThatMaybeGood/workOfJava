@@ -18,6 +18,30 @@ public class OverviewData {
      */
     private String appointmentRate;
 
+    /** 预约挂号率(预约挂号数/总号数) */
+    private String apptRegRate;
+
+    /** 预约挂号数 */
+    private Integer apptRegCount;
+
+    /** 总号数 */
+    private Integer totalRegCount;
+
+    /** 总就诊人次(未扣退号) */
+    private Integer grossVisits;
+
+    /** 退号人次 */
+    private Integer returnVisits;
+
+    /** 非窗口挂号数 */
+    private Integer treatCount;
+
+    /** 自助结算数 */
+    private Integer selfSettleCount;
+
+    /** 自助缴费总数 */
+    private Integer selfPayTotal;
+
     /**
      * 出诊人次
      */

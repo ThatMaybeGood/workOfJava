@@ -884,7 +884,18 @@ body {
 
 /* 可搜索下拉组件 */
 .fz-mount { position: relative; }
-.fz-input { min-width: 90px; }
+.fz-input { min-width: 90px; padding-right: 24px; cursor: pointer; }
+.fz-mount::after {
+    content: '';
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    margin-top: -2px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid #6c757d;
+    pointer-events: none;
+}
 .fz-panel {
     position: absolute;
     top: 100%;

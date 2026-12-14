@@ -152,3 +152,21 @@ COMMENT ON COLUMN tr_pat_portrait_arc.ext2 IS '扩展字段2';
 COMMENT ON COLUMN tr_pat_portrait_arc.ext3 IS '扩展字段3';
 COMMENT ON COLUMN TR_PAT_PORTRAIT_ARC.patient_type IS '患者类型：outpatient（门诊患者）、inpatient（住院患者）';
 COMMENT ON COLUMN TR_PAT_PORTRAIT_ARC.dept_code IS '科室编码';
+
+-- ============================================================
+-- 2026-12-14 patient_type 取值注释校准 + 顶部汇总卡片口径说明
+-- 前端页签与测试数据实际使用 outp(门诊患者) / inp(住院患者)，非 outpatient/inpatient。
+-- 顶部建档量=SUM(TR_PAT_PORTRAIT_AGE.archive_count)，门诊量=SUM(TR_PAT_PORTRAIT_AGE.outpatient_count)。
+-- 各饼图(医保/身份/挂号来源/建档来源)分母为各自表 SUM(patient_count)；
+-- 若要求饼图合计等于门诊量，抽数侧需按同一批门诊就诊人群统计各维度 patient_count。
+-- ============================================================
+COMMENT ON COLUMN TR_PAT_PORTRAIT_AGE.patient_type   IS '患者类型：outp(门诊患者)、inp(住院患者)';
+COMMENT ON COLUMN TR_PAT_PORTRAIT_INSUR.patient_type IS '患者类型：outp(门诊患者)、inp(住院患者)';
+COMMENT ON COLUMN TR_PAT_PORTRAIT_IDTY.patient_type  IS '患者类型：outp(门诊患者)、inp(住院患者)';
+COMMENT ON COLUMN TR_PAT_PORTRAIT_REG.patient_type   IS '患者类型：outp(门诊患者)、inp(住院患者)';
+COMMENT ON COLUMN TR_PAT_PORTRAIT_ARC.patient_type   IS '患者类型：outp(门诊患者)、inp(住院患者)';
+
+-- 验证: 五张表的 patient_type 注释应均为 outp/inp
+SELECT table_name, comments FROM user_col_comments
+WHERE table_name IN ('TR_PAT_PORTRAIT_AGE', 'TR_PAT_PORTRAIT_INSUR', 'TR_PAT_PORTRAIT_IDTY', 'TR_PAT_PORTRAIT_REG', 'TR_PAT_PORTRAIT_ARC')
+  AND column_name = 'PATIENT_TYPE' ORDER BY table_name;

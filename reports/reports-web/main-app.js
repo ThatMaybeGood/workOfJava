@@ -10,6 +10,9 @@ const menuConfig = [
         icon: 'bi-hospital-fill',
         items: [
             { label: '门诊运行数据统计', file: 'outpatient/outpatient-operation.html', icon: 'bi-graph-up' },
+            { label: '候诊排行分析',     file: 'outpatient/outpatient-waiting-rank.html', icon: 'bi-hourglass-split' },
+            { label: '挂号接诊时段分析', file: 'outpatient/outpatient-recept-slot.html', icon: 'bi-activity' },
+            { label: '门诊诊断分析',     file: 'outpatient/outpatient-diag-analysis.html', icon: 'bi-clipboard2-pulse' },
             { label: '门诊收入分析',     file: 'outpatient/outpatient-revenue.html',     icon: 'bi-currency-yen' },
             { label: '患者画像分析',     file: 'outpatient/outpatient-patient-portrait.html', icon: 'bi-person-badge' },
             { label: '人工窗口统计',     file: 'outpatient/outpatient-window-stats.html',   icon: 'bi-shop' },

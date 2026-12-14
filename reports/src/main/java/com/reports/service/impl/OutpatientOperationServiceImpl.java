@@ -80,6 +80,14 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         OverviewData overview = new OverviewData();
         overview.setTotalVisits(12536);
         overview.setAppointmentRate("83.10%");
+        overview.setApptRegRate("75.00%");
+        overview.setApptRegCount(4200);
+        overview.setTotalRegCount(5600);
+        overview.setGrossVisits(13236);
+        overview.setReturnVisits(700);
+        overview.setTreatCount(11200);
+        overview.setSelfSettleCount(6319);
+        overview.setSelfPayTotal(11200);
         overview.setVisitCount(112);
         overview.setExamRate("56.50%");
         overview.setEfficiency(27.5);
@@ -116,6 +124,9 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
             item.setDeptName("心血管内科门诊" + (i + 1));
             item.setTotalVisits(350 + i * 10);
             item.setAppointmentRate("70.00%");
+            item.setApptRegRate("72.00%");
+            item.setApptRegCount(120 + i * 5);
+            item.setTotalRegCount(167 + i * 5);
             item.setVisitCount(30 + i);
             item.setEfficiency(25.00 + i);
             item.setEffectiveUnits(45 + i);
@@ -172,6 +183,8 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
                 "SUM(NVL(a.unit_ordinary_effective, 0)) AS unitOrdinaryTotal, " +
                 "SUM(NVL(a.appointment_total, 0)) AS appointmentTotal, " +
                 "SUM(NVL(a.appointment_count, 0)) AS appointmentCount, " +
+                "SUM(NVL(a.appt_reg_count, 0)) AS apptRegCount, " +
+                "SUM(NVL(a.total_reg_count, 0)) AS totalRegCount, " +
                 "SUM(NVL(a.self_pay_total, 0)) AS selfPayTotal, " +
                 "SUM(NVL(a.self_settle_count, 0)) AS selfSettleCount, " +
                 "SUM(NVL(a.return_visits, 0)) AS returnVisits, " +
@@ -225,6 +238,8 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
                 "SUM(NVL(unit_ordinary_effective, 0)) AS unitOrdinaryTotal, " +
                 "SUM(NVL(appointment_total, 0)) AS appointmentTotal, " +
                 "SUM(NVL(appointment_count, 0)) AS appointmentCount, " +
+                "SUM(NVL(appt_reg_count, 0)) AS apptRegCount, " +
+                "SUM(NVL(total_reg_count, 0)) AS totalRegCount, " +
                 "SUM(NVL(return_visits, 0)) AS returnVisits, " +
                 "SUM(NVL(no_window_count, 0)) AS treatCount, " +
                 // 平均等候时长: tr_hrap_opd_waiting_time.waiting_time按stat_date+dept_code关联,空取0
@@ -352,6 +367,16 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         overview.setTotalVisits(totalVisits);
         // 预约诊疗率 = (非窗口挂号数-退号量)/(total_visits-return_visits)
         overview.setAppointmentRate(calcRate(treatCount - returnVisits, totalVisits - returnVisits));
+        int apptRegCount = getInt(map, "apptRegCount");
+        int totalRegCount = getInt(map, "totalRegCount");
+        overview.setApptRegRate(calcRate(apptRegCount, totalRegCount));
+        overview.setApptRegCount(apptRegCount);
+        overview.setTotalRegCount(totalRegCount);
+        overview.setGrossVisits(totalVisits);
+        overview.setReturnVisits(returnVisits);
+        overview.setTreatCount(treatCount);
+        overview.setSelfSettleCount(getInt(map, "selfSettleCount"));
+        overview.setSelfPayTotal(getInt(map, "selfPayTotal"));
         overview.setVisitCount(visitCount);
         overview.setExamRate(calcRate(getInt(map, "selfSettleCount"), getInt(map, "selfPayTotal")));
         overview.setEfficiency(getDbl(map, "efficiency"));
@@ -407,6 +432,14 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         overview.setTotalVisits(totalVisits);
         // 预约诊疗率 = (非窗口挂号数-退号量)/门诊量(totalVisits在SQL已=total_visits-return_visits)
         overview.setAppointmentRate(calcRate(treatCount - returnVisits, totalVisits));
+        int apptRegCount = entity.getApptRegCount() != null ? entity.getApptRegCount() : 0;
+        int totalRegCount = entity.getTotalRegCount() != null ? entity.getTotalRegCount() : 0;
+        overview.setApptRegRate(calcRate(apptRegCount, totalRegCount));
+        overview.setApptRegCount(apptRegCount);
+        overview.setTotalRegCount(totalRegCount);
+        overview.setGrossVisits(totalVisits + returnVisits);
+        overview.setReturnVisits(returnVisits);
+        overview.setTreatCount(treatCount);
         overview.setVisitCount(visitCount);
         // 智慧结算率 = 自助结算数/自助缴费总数
         int selfSettleCount = entity.getSelfSettleCount() != null ? entity.getSelfSettleCount() : 0;
@@ -464,6 +497,11 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         item.setDeptName(entity.getDeptName());
         item.setTotalVisits(entity.getTotalVisits() != null ? entity.getTotalVisits() : 0);
         item.setAppointmentRate(calcRate(treatCount - returnVisits, item.getTotalVisits() - returnVisits));
+        int apptRegCount = entity.getApptRegCount() != null ? entity.getApptRegCount() : 0;
+        int totalRegCount = entity.getTotalRegCount() != null ? entity.getTotalRegCount() : 0;
+        item.setApptRegRate(calcRate(apptRegCount, totalRegCount));
+        item.setApptRegCount(apptRegCount);
+        item.setTotalRegCount(totalRegCount);
         item.setVisitCount(visitCount);
         item.setEfficiency(entity.getEfficiency() != null ? entity.getEfficiency() : 0.0);
         item.setEffectiveUnits(effectiveUnits);
@@ -518,6 +556,11 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         item.setDeptName(rs.getString("DEPTNAME"));
         item.setTotalVisits(rs.getInt("TOTALVISITS"));
         item.setAppointmentRate(calcRate(treatCount - returnVisits, rs.getInt("TOTALVISITS") - returnVisits));
+        int apptRegCount = rs.getInt("APPTREGCOUNT");
+        int totalRegCount = rs.getInt("TOTALREGCOUNT");
+        item.setApptRegRate(calcRate(apptRegCount, totalRegCount));
+        item.setApptRegCount(apptRegCount);
+        item.setTotalRegCount(totalRegCount);
         item.setVisitCount(visitCount);
         item.setEfficiency(rs.getDouble("EFFICIENCY"));
         item.setEffectiveUnits(effectiveUnits);

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.reports.mapper.OutpatientDiagAnalysisMapper">
+
+    <sql id="filterWhere">
+        WHERE stat_date &gt;= #{startDate}
+          AND stat_date &lt; #{endDate} + 1
+        <if test="diagName != null and diagName != ''">
+            AND diag_name = #{diagName}
+        </if>
+    </sql>
+
+    <!-- 概览：诊断人次、去重就诊人数、诊断种类数 -->
+    <select id="queryOverview" resultType="com.reports.dto.response.outpatient.diag.DiagAnalysisOverview">
+        SELECT COUNT(1) AS totalCount,
+               COUNT(DISTINCT NVL(visit_no, order_id)) AS visitCount,
+               COUNT(DISTINCT diag_name) AS distinctDiagCount
+        FROM TR_OUTP_DIAG_DTL
+        <include refid="filterWhere"/>
+    </select>
+
+    <!-- 诊断名称下拉选项(不受诊断名称筛选影响，便于切换) -->
+    <select id="queryDiagNameOptions" resultType="java.lang.String">
+        SELECT diag_name
+        FROM TR_OUTP_DIAG_DTL
+        WHERE stat_date &gt;= #{startDate}
+          AND stat_date &lt; #{endDate} + 1
+        GROUP BY diag_name
+        ORDER BY COUNT(1) DESC, diag_name
+    </select>
+
+    <!-- 柱状图：周期内按诊断名称汇总取TOP N -->
+    <select id="queryTopDiag" resultType="com.reports.dto.response.outpatient.diag.DiagRankItem">
+        SELECT diag_name AS diagName, COUNT(1) AS diagCount
+        FROM TR_OUTP_DIAG_DTL
+        <include refid="filterWhere"/>
+        GROUP BY diag_name
+        ORDER BY diagCount DESC, diag_name
+        FETCH FIRST #{topN} ROWS ONLY
+    </select>
+
+    <!-- 表格：按日期+诊断名称汇总，日期倒序、人次倒序 -->
+    <select id="queryDailyDiag" resultType="com.reports.dto.response.outpatient.diag.DiagRankItem">
+        SELECT TO_CHAR(stat_date, 'YYYY-MM-DD') AS statDate,
+               diag_name AS diagName,
+               COUNT(1) AS diagCount
+        FROM TR_OUTP_DIAG_DTL
+        <include refid="filterWhere"/>
+        GROUP BY stat_date, diag_name
+        ORDER BY stat_date DESC, diagCount DESC, diag_name
+    </select>
+
+</mapper>

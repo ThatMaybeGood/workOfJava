@@ -123,8 +123,8 @@
 | result.sub_msg | string | 业务响应消息 |
 | result.success | boolean | 是否成功 |
 | body | object | 业务数据 |
-| body.overview | object | 统计概览数据 |
-| body.table | object | 表格分页数据 |
+| body.overview | object | 统计概览数据（新增 apptRegRate=预约挂号率，apptRegCount=预约挂号数，totalRegCount=总号数，取自 TR_OUTP_OP.APPT_REG_COUNT / TOTAL_REG_COUNT） |
+| body.table | object | 表格分页数据（行内含 apptRegRate / apptRegCount / totalRegCount，位于平均等候时长 efficiency 之后） |
 | body.table.list | array | 科室门诊量统计列表 |
 | body.table.total | number | 总记录数 |
 | body.table.page | number | 当前页码 |

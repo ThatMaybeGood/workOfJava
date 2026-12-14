@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.reports.mapper.OutpatientWaitingRankMapper">
+
+    <!-- 候诊概览：全院平均等候时长 + 等候人数(跨天取平均) -->
+    <select id="queryOverview" resultType="com.reports.dto.response.outpatient.waiting.WaitingRankOverview">
+        SELECT ROUND(AVG(NVL(avg_waiting_time_new, 0)), 2) AS avgWaitingTime,
+               ROUND(AVG(NVL(waiting_count_new, 0)), 0) AS waitingCount
+        FROM TR_HRAP_OPD_OVERVIEW
+        WHERE stat_date &gt;= #{startDate}
+          AND stat_date &lt; #{endDate} + 1
+    </select>
+
+    <!-- 科室候诊排行：名次按全院候诊时长升序计算(最短排第1)，科室筛选只过滤展示不影响名次 -->
+    <select id="queryDeptRank" resultType="com.reports.dto.response.outpatient.waiting.WaitingRankItem">
+        SELECT rankNum, deptCode, deptName, avgWaitingTime, waitingCount
+        FROM (
+            SELECT RANK() OVER (ORDER BY AVG(NVL(waiting_time, 0)) ASC) AS rankNum,
+                   dept_code AS deptCode,
+                   dept_name AS deptName,
+                   ROUND(AVG(NVL(waiting_time, 0)), 2) AS avgWaitingTime,
+                   ROUND(AVG(NVL(waiting_count, 0)), 0) AS waitingCount
+            FROM TR_HRAP_OPD_WAITING_TIME
+            WHERE stat_date &gt;= #{startDate}
+              AND stat_date &lt; #{endDate} + 1
+            GROUP BY dept_code, dept_name
+        )
+        <where>
+            <if test="deptCode != null and deptCode != ''">
+                AND deptCode = #{deptCode}
+            </if>
+            <if test="deptName != null and deptName != ''">
+                AND deptName LIKE '%' || #{deptName} || '%'
+            </if>
+        </where>
+        <choose>
+            <when test="sortField == 'waitingCount'">
+                ORDER BY waitingCount
+                <choose><when test="sortDir == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+                NULLS LAST, rankNum ASC
+            </when>
+            <when test="sortField == 'deptName'">
+                ORDER BY deptName
+                <choose><when test="sortDir == 'desc'">DESC</when><otherwise>ASC</otherwise></choose>
+                NULLS LAST, rankNum ASC
+            </when>
+            <otherwise>
+                ORDER BY avgWaitingTime
+                <choose><when test="sortDir == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+                NULLS LAST, rankNum ASC
+            </otherwise>
+        </choose>
+    </select>
+
+</mapper>

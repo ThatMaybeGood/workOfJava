@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>门诊诊断分析</title>
+    <link href="../vendor/bootstrap@5.3.2/css/bootstrap.min.css" rel="stylesheet">
+    <link href="../vendor/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="../vendor/flatpickr@4.6.13/css/flatpickr.min.css" rel="stylesheet">
+    <link href="css/style.css" rel="stylesheet">
+    <style>
+        .filter-btn { font-size: 14px; padding: 5px 14px; }
+        .dept-select { font-size: 14px; padding: 5px 10px; }
+        .diag-type-select { width: 140px; font-size: 14px; padding: 5px 10px; }
+        .diag-search-input { width: 160px; font-size: 14px; padding: 5px 10px; }
+        .top-n-tabs { display: inline-flex; border: 1px solid #d9d9d9; border-radius: 4px; overflow: hidden; }
+        .top-n-btn { border: none; background: #fff; padding: 4px 12px; font-size: 12.5px; cursor: pointer; border-right: 1px solid #d9d9d9; }
+        .top-n-btn:last-child { border-right: none; }
+        .top-n-btn.active { background: #1890ff; color: #fff; }
+        .sortable { cursor: pointer; user-select: none; }
+        .sortable i { margin-left: 3px; font-size: 11px; color: #bfbfbf; }
+        .sortable.asc i.bi-arrow-up, .sortable.desc i.bi-arrow-down { color: #1890ff; }
+        .rank-badge { display: inline-flex; align-items: center; justify-content: center;
+            min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; font-weight: 600; background: #f0f0f0; color: #595959; }
+        .rank-badge.top-1 { background: #fff1f0; color: #cf1322; }
+        .rank-badge.top-2 { background: #fff7e6; color: #d46b08; }
+        .rank-badge.top-3 { background: #e6f7ff; color: #096dd9; }
+        .top-diag-text { font-size: 18px !important; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid py-2">
+        <div class="page-title d-flex justify-content-between align-items-center">
+            <div class="d-flex align-items-center">
+                <span class="title-bar"></span>
+                门诊诊断分析
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <label class="mock-toggle mb-0">
+                    <span class="mock-label">Mock数据</span>
+                    <input type="checkbox" id="mockToggle" checked>
+                    <span class="mock-status" id="mockStatus">Mock</span>
+                </label>
+                <button class="btn btn-outline-primary btn-sm" id="refreshBtn" title="重新查询当前条件">
+                    <i class="bi bi-arrow-clockwise me-1"></i>刷新
+                </button>
+            </div>
+        </div>
+
+        <div class="filter-section">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="filter-label">统计时间：</span>
+                <div class="filter-buttons" id="timeFilter">
+                    <button class="filter-btn active" data-value="today">今日</button>
+                    <button class="filter-btn" data-value="yesterday">昨日</button>
+                    <button class="filter-btn" data-value="lastWeek">近一周</button>
+                    <button class="filter-btn" data-value="lastMonth">近一月</button>
+                </div>
+                <div class="date-range-picker">
+                    <div class="date-input-wrapper range-wrapper">
+                        <input type="text" class="form-control form-control-sm date-input" id="dateRange" readonly>
+                        <i class="bi bi-calendar date-input-icon"></i>
+                    </div>
+                </div>
+                <span class="filter-label ms-3">诊断名称：</span>
+                <div id="diagNameFuzzy" style="width:220px;"></div>
+            </div>
+        </div>
+
+        <div class="row g-2 stats-row">
+            <div class="col-12 col-md-6">
+                <div class="card stat-card">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="stat-icon blue"><i class="bi bi-clipboard2-pulse-fill"></i></div>
+                        <div class="ms-3">
+                            <div class="stat-value text-blue" id="totalCount">0</div>
+                            <div class="stat-label">就诊人次</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-md-6">
+                <div class="card stat-card">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="stat-icon cyan"><i class="bi bi-collection-fill"></i></div>
+                        <div class="ms-3">
+                            <div class="stat-value text-cyan" id="distinctDiagCount">0</div>
+                            <div class="stat-label">诊断种类数</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-2 mb-2">
+            <div class="col-12">
+                <div class="chart-card">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div class="chart-card-title mb-0">诊断人次排行柱状图</div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="text-muted" style="font-size:13px;">横轴展示：</span>
+                            <select class="form-select form-select-sm" id="topNSelect" style="width:110px;">
+                                <option value="10" selected>TOP 10</option>
+                                <option value="20">TOP 20</option>
+                                <option value="50">TOP 50</option>
+                                <option value="all">全部</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="diagChart" style="width:100%; height:340px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-section">
+            <div class="table-header d-flex justify-content-between align-items-center">
+                <div class="table-title"><i class="bi bi-table"></i>诊断汇总明细</div>
+                <button class="btn btn-primary btn-sm" onclick="exportDiagData()"><i class="bi bi-download me-1"></i>导出Excel</button>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-bordered mb-0" id="diagTable">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="th-group-0" style="width:180px;">日期</th>
+                            <th class="th-group-0">诊断名称</th>
+                            <th class="th-group-1" style="width:180px;">诊断人次</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody"></tbody>
+                </table>
+            </div>
+
+            <div class="pagination-wrapper d-flex justify-content-center align-items-center mt-3 gap-3">
+                <div class="pagination-info"><span id="pageInfo">10条/页 共0条</span></div>
+                <nav aria-label="Page navigation"><ul class="pagination mb-0" id="pagination"></ul></nav>
+                <div class="pagination-controls d-flex align-items-center gap-1">
+                    <select class="form-select form-select-sm" id="pageSizeSelect">
+                        <option value="10" selected>10条/页</option>
+                        <option value="20">20条/页</option>
+                        <option value="50">50条/页</option>
+                    </select>
+                    <span>跳至</span>
+                    <input type="number" class="form-control form-control-sm page-jump-input" id="jumpPage" min="1">
+                    <span>页</span>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="jumpToPage()">确定</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="../vendor/bootstrap@5.3.2/js/bootstrap.bundle.min.js"></script>
+    <script src="../vendor/flatpickr@4.6.13/js/flatpickr.min.js"></script>
+    <script src="../vendor/flatpickr@4.6.13/l10n/zh.js"></script>
+    <script src="../vendor/echarts@5.4.3/echarts.min.js"></script>
+    <script src="../vendor/xlsx@0.18.5/xlsx.full.min.js"></script>
+    <script src="../api-config.js"></script>
+    <script>
+        (function() {
+            const toggle = document.getElementById('mockToggle');
+            const status = document.getElementById('mockStatus');
+            if (toggle && status) {
+                toggle.checked = API_CONFIG.useMock;
+                status.textContent = API_CONFIG.useMock ? 'Mock' : '接口';
+                status.classList.toggle('off', !API_CONFIG.useMock);
+                toggle.addEventListener('change', function() {
+                    setMockMode(this.checked);
+                    status.textContent = this.checked ? 'Mock' : '接口';
+                    status.classList.toggle('off', !this.checked);
+                    location.reload();
+                });
+            }
+        })();
+    </script>
+    <script src="js/mock.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/date-utils.js"></script>
+    <script src="js/fuzzy-select.js"></script>
+    <script src="js/diag-analysis-app.js"></script>
+</body>
+</html>

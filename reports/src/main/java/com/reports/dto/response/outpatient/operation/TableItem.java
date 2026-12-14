@@ -38,6 +38,15 @@ public class TableItem {
      */
     private Double efficiency;
 
+    /** 预约挂号率(预约挂号数/总号数) */
+    private String apptRegRate;
+
+    /** 预约挂号数 */
+    private Integer apptRegCount;
+
+    /** 总号数 */
+    private Integer totalRegCount;
+
     /**
      * 有效出诊单元数
      */

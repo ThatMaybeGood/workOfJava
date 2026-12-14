@@ -128,6 +128,14 @@ public class OutpatientOperationEntity implements Serializable {
     @TableField("appointment_count")
     private Integer appointmentCount;
 
+    /** 预约挂号数(预约挂号率分子) */
+    @TableField("appt_reg_count")
+    private Integer apptRegCount;
+
+    /** 总号数(预约挂号率分母) */
+    @TableField("total_reg_count")
+    private Integer totalRegCount;
+
     /** 退号数 */
     @TableField("return_visits")
     private Integer returnVisits;

@@ -1,6 +1,7 @@
 package com.reports.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.reports.dto.response.outpatient.patient.portrait.PortraitSummary;
 import com.reports.entity.OutpatientPatientPortraitAgeEntity;
 import com.reports.entity.OutpatientPatientPortraitInsurEntity;
 import com.reports.entity.OutpatientPatientPortraitIdtyEntity;
@@ -17,6 +18,13 @@ import java.util.List;
  */
 @Mapper
 public interface PatientPortraitMapper extends BaseMapper<OutpatientPatientPortraitAgeEntity> {
+
+    /** 查询建档量与门诊量汇总 */
+    PortraitSummary querySummary(@Param("startDate") java.sql.Date startDate,
+                                 @Param("endDate") java.sql.Date endDate,
+                                 @Param("patientType") String patientType,
+                                 @Param("deptCode") String deptCode,
+                                 @Param("deptName") String deptName);
 
     /**
      * 查询患者画像年龄分析

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.reports.mapper.OutpatientReceptSlotMapper">
+
+    <sql id="filterWhere">
+        WHERE stat_date &gt;= #{startDate}
+          AND stat_date &lt; #{endDate} + 1
+        <if test="deptCode != null and deptCode != ''">
+            AND dept_code = #{deptCode}
+        </if>
+        <if test="doctorCode != null and doctorCode != ''">
+            AND doctor_code = #{doctorCode}
+        </if>
+    </sql>
+
+    <!-- 概览：明细行直接求均值，无需权重修正 -->
+    <select id="queryOverview" resultType="com.reports.dto.response.outpatient.recept.ReceptSlotOverview">
+        SELECT COUNT(1) AS regCount,
+               COUNT(recept_time) AS receptCount,
+               COUNT(1) - COUNT(recept_time) AS pendingCount,
+               ROUND(AVG(CASE WHEN recept_time IS NOT NULL THEN (recept_time - reg_time) * 1440 END), 2) AS avgWaitMinutes,
+               ROUND(AVG(CASE WHEN finish_time IS NOT NULL AND recept_time IS NOT NULL
+                              THEN (finish_time - recept_time) * 1440 END), 2) AS avgReceptMinutes
+        FROM TR_OUTP_REG_RECEPT_DTL
+        <include refid="filterWhere"/>
+    </select>
+
+    <!-- 趋势图：固定08:00~18:00整点，每个整点代表前一小时(09:00=08:00~09:00)，挂号按REG_TIME归段，接诊按RECEPT_TIME归段 -->
+    <select id="queryTimeSlotChart" resultType="com.reports.entity.ReceptSlotHourRow">
+        SELECT hourNo,
+               SUM(regCount) AS regCount,
+               SUM(receptCount) AS receptCount
+        FROM (
+            SELECT LEAST(GREATEST(TO_NUMBER(TO_CHAR(reg_time, 'HH24')) + 1, 8), 18) AS hourNo,
+                   COUNT(1) AS regCount,
+                   0 AS receptCount,
+                   0 AS waitMinutesSum,
+                   0 AS receptMinutesSum,
+                   0 AS finishedCount
+            FROM TR_OUTP_REG_RECEPT_DTL
+            <include refid="filterWhere"/>
+            GROUP BY LEAST(GREATEST(TO_NUMBER(TO_CHAR(reg_time, 'HH24')) + 1, 8), 18)
+            UNION ALL
+            SELECT LEAST(GREATEST(TO_NUMBER(TO_CHAR(recept_time, 'HH24')) + 1, 8), 18) AS hourNo,
+                   0 AS regCount,
+                   COUNT(1) AS receptCount,
+                   SUM((recept_time - reg_time) * 1440) AS waitMinutesSum,
+                   SUM(CASE WHEN finish_time IS NOT NULL THEN (finish_time - recept_time) * 1440 END) AS receptMinutesSum,
+                   COUNT(finish_time) AS finishedCount
+            FROM TR_OUTP_REG_RECEPT_DTL
+            <include refid="filterWhere"/>
+              AND recept_time IS NOT NULL
+            GROUP BY LEAST(GREATEST(TO_NUMBER(TO_CHAR(recept_time, 'HH24')) + 1, 8), 18)
+        )
+        GROUP BY hourNo
+        ORDER BY hourNo
+    </select>
+
+    <!-- 医生×时段矩阵：按医生+挂号小时汇总，前端可切换展示挂号/接诊/候诊/接诊时长 -->
+    <select id="queryDoctorSlotRows" resultType="com.reports.entity.ReceptSlotDoctorCellRow">
+        SELECT dept_name AS deptName,
+               doctor_code AS doctorCode,
+               doctor_name AS doctorName,
+               TO_NUMBER(TO_CHAR(reg_time, 'HH24')) AS hourNo,
+               COUNT(1) AS regCount,
+               COUNT(recept_time) AS receptCount,
+               ROUND(AVG(CASE WHEN recept_time IS NOT NULL THEN (recept_time - reg_time) * 1440 END), 2) AS avgWaitMinutes,
+               ROUND(AVG(CASE WHEN finish_time IS NOT NULL AND recept_time IS NOT NULL
+                              THEN (finish_time - recept_time) * 1440 END), 2) AS avgReceptMinutes,
+               SUM(CASE WHEN recept_time IS NOT NULL THEN (recept_time - reg_time) * 1440 END) AS waitMinutesSum,
+               SUM(CASE WHEN finish_time IS NOT NULL AND recept_time IS NOT NULL
+                        THEN (finish_time - recept_time) * 1440 END) AS receptMinutesSum,
+               COUNT(finish_time) AS finishedCount
+        FROM TR_OUTP_REG_RECEPT_DTL
+        <include refid="filterWhere"/>
+        GROUP BY dept_name, doctor_code, doctor_name, TO_NUMBER(TO_CHAR(reg_time, 'HH24'))
+        ORDER BY dept_name, doctor_name
+    </select>
+
+</mapper>

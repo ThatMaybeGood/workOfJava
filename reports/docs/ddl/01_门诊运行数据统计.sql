@@ -81,3 +81,63 @@ COMMENT ON COLUMN TR_OUTP_OP.unit_ordinary_total     IS '普通有效出诊单�
 -- 验证: EFFECTIVE 列注释应为"总数", TOTAL 列注释应为"有效"
 SELECT column_name, comments FROM user_col_comments
 WHERE table_name = 'TR_OUTP_OP' AND column_name LIKE 'UNIT_%' ORDER BY column_name;
+
+-- ============================================================
+-- 2026-12-14 候诊排行分析取数列补齐
+-- TR_HRAP_OPD_OVERVIEW 增加 WAITING_COUNT_NEW(等候人数, 顶部卡片取 AVG)
+-- TR_HRAP_OPD_WAITING_TIME 增加 WAITING_COUNT(科室等候人数, 表格取 AVG, 空默认0)
+-- 幂等: 已存在则跳过, 可重复执行
+-- ============================================================
+DECLARE
+    v_cnt NUMBER;
+BEGIN
+    SELECT COUNT(1) INTO v_cnt FROM user_tab_cols
+    WHERE table_name = 'TR_HRAP_OPD_OVERVIEW' AND column_name = 'WAITING_COUNT_NEW';
+    IF v_cnt = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE tr_hrap_opd_overview ADD waiting_count_new NUMBER(10) DEFAULT 0';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN tr_hrap_opd_overview.waiting_count_new IS ''等候人数(跨天取AVG)''';
+    END IF;
+
+    SELECT COUNT(1) INTO v_cnt FROM user_tab_cols
+    WHERE table_name = 'TR_HRAP_OPD_WAITING_TIME' AND column_name = 'WAITING_COUNT';
+    IF v_cnt = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE tr_hrap_opd_waiting_time ADD waiting_count NUMBER(10) DEFAULT 0';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN tr_hrap_opd_waiting_time.waiting_count IS ''等候人数(跨天取AVG,空默认0)''';
+    END IF;
+END;
+/
+
+-- 验证: 两表应各返回新增的人数列
+SELECT table_name, column_name, data_type, data_default, comments
+FROM user_col_comments c JOIN user_tab_cols t ON t.table_name = c.table_name AND t.column_name = c.column_name
+WHERE c.table_name IN ('TR_HRAP_OPD_OVERVIEW', 'TR_HRAP_OPD_WAITING_TIME')
+  AND c.column_name IN ('WAITING_COUNT_NEW', 'WAITING_COUNT');
+
+-- ============================================================
+-- 2026-12-14 门诊运行数据统计新增「预约挂号率」取数列
+-- 预约挂号率 = SUM(APPT_REG_COUNT) / SUM(TOTAL_REG_COUNT)
+-- 幂等: 已存在则跳过, 可重复执行
+-- ============================================================
+DECLARE
+    v_cnt NUMBER;
+BEGIN
+    SELECT COUNT(1) INTO v_cnt FROM user_tab_cols
+    WHERE table_name = 'TR_OUTP_OP' AND column_name = 'APPT_REG_COUNT';
+    IF v_cnt = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE TR_OUTP_OP ADD appt_reg_count NUMBER(10) DEFAULT 0';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN TR_OUTP_OP.appt_reg_count IS ''预约挂号数(预约挂号率分子)''';
+    END IF;
+
+    SELECT COUNT(1) INTO v_cnt FROM user_tab_cols
+    WHERE table_name = 'TR_OUTP_OP' AND column_name = 'TOTAL_REG_COUNT';
+    IF v_cnt = 0 THEN
+        EXECUTE IMMEDIATE 'ALTER TABLE TR_OUTP_OP ADD total_reg_count NUMBER(10) DEFAULT 0';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN TR_OUTP_OP.total_reg_count IS ''总号数(预约挂号率分母)''';
+    END IF;
+END;
+/
+
+-- 验证: 应返回 APPT_REG_COUNT 和 TOTAL_REG_COUNT 两列
+SELECT column_name, data_type, data_default, comments
+FROM user_col_comments c JOIN user_tab_cols t ON t.table_name = c.table_name AND t.column_name = c.column_name
+WHERE c.table_name = 'TR_OUTP_OP' AND c.column_name IN ('APPT_REG_COUNT', 'TOTAL_REG_COUNT');
