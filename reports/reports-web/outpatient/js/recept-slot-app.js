@@ -1,6 +1,6 @@
 /**
  * 挂号接诊时段分析页面主逻辑
- * 单张双折线趋势图：横轴固定 08:00~18:00 每小时一个点，纵轴为对应时段挂号/接诊人次
+ * 双折线趋势图：横轴固定 00:00~23:00 共24个整点（如 09:00 = 09:00~10:00），纵轴为对应小时挂号/接诊人次
  */
 class ReceptSlotController {
     constructor() {
@@ -11,6 +11,7 @@ class ReceptSlotController {
             deptCode: '',
             doctorCode: ''
         };
+        this.deptNames = new Map();
         this.chart = null;
         this.init();
     }
@@ -25,9 +26,9 @@ class ReceptSlotController {
     async init() {
         this.bindEvents();
         this.initDatePicker();
+        this.initDeptSelect();
         this.chart = echarts.init(document.getElementById('slotChart'));
         window.addEventListener('resize', () => this.chart && this.chart.resize());
-        await this.initDeptSelect();
         this.loadData();
     }
 
@@ -69,19 +70,44 @@ class ReceptSlotController {
         });
     }
 
-    async initDeptSelect() {
-        await initDeptSelect({
-            selectId: 'deptSelect',
-            deptType: 0,
-            showAll: true,
-            allCode: '0000',
-            allText: '全部',
-            triggerDefault: false,
-            onChange: (dept) => {
-                this.state.deptCode = dept.deptCode === '0000' ? '' : dept.deptCode;
-                this.loadData();
-            }
+    initDeptSelect() {
+        const select = document.getElementById('deptSelect');
+        select.innerHTML = '<option value="0000">全部</option>';
+        select.addEventListener('change', (e) => {
+            this.state.deptCode = e.target.value === '0000' ? '' : e.target.value;
+            this.loadData();
         });
+    }
+
+    renderDeptOptions(depts) {
+        const list = Array.isArray(depts) ? depts : [];
+        list.forEach(d => {
+            if (d && d.deptCode) this.deptNames.set(d.deptCode, d.deptName || d.deptCode);
+        });
+        const current = this.state.deptCode || '0000';
+        const signature = JSON.stringify(list.map(d => [d.deptCode, d.deptName]));
+        const select = document.getElementById('deptSelect');
+        if (signature !== this.deptSignature) {
+            this.deptSignature = signature;
+            select.innerHTML = '';
+            const addOption = (code, name) => {
+                const opt = document.createElement('option');
+                opt.value = code;
+                opt.textContent = name;
+                select.appendChild(opt);
+            };
+            addOption('0000', '全部');
+            list.forEach(d => {
+                if (d && d.deptCode) addOption(d.deptCode, d.deptName || d.deptCode);
+            });
+        }
+        if (![...select.options].some(o => o.value === current)) {
+            const opt = document.createElement('option');
+            opt.value = current;
+            opt.textContent = this.deptNames.get(current) || current;
+            select.appendChild(opt);
+        }
+        select.value = current;
     }
 
     async loadData() {
@@ -92,10 +118,17 @@ class ReceptSlotController {
                 deptCode: this.state.deptCode
             });
             if (!body) return;
+            this.renderDeptOptions(body.depts);
+            this.renderOverview(body.overview || {});
             this.renderChart(body.chart || {});
         } catch (e) {
             console.error('挂号接诊时段分析查询失败:', e);
         }
+    }
+
+    renderOverview(overview) {
+        document.getElementById('regCount').textContent = Number(overview.regCount || 0).toLocaleString();
+        document.getElementById('receptCount').textContent = Number(overview.receptCount || 0).toLocaleString();
     }
 
     renderChart(chart) {
@@ -105,10 +138,10 @@ class ReceptSlotController {
                 axisPointer: { type: 'line' },
                 formatter: (params) => {
                     if (!params || !params.length) return '';
-                    const endHour = parseInt(params[0].axisValue, 10);
-                    const range = `${String(endHour - 1).padStart(2, '0')}:00 ~ ${params[0].axisValue}`;
+                    const startHour = parseInt(params[0].axisValue, 10);
+                    const endLabel = startHour === 23 ? '24:00' : `${String(startHour + 1).padStart(2, '0')}:00`;
                     const lines = params.map(p => `${p.marker}${p.seriesName}：<b>${Number(p.value || 0).toLocaleString()}</b> 人次`);
-                    return `时段：${range}<br/>${lines.join('<br/>')}`;
+                    return `时段：${params[0].axisValue} ~ ${endLabel}<br/>${lines.join('<br/>')}`;
                 }
             },
             legend: {

@@ -107,12 +107,13 @@ SELECT column_name, data_type FROM all_tab_cols
 WHERE owner = 'POWERETL_ODS' AND table_name = 'BI_DIAGNOSE'
 ORDER BY column_id;
 
-SELECT TO_CHAR(trade_date, 'YYYY-MM-DD') AS stat_date,
-       diag_name,
-       SUM(NVL(diag_total, 0)) AS diag_count
-FROM poweretl_ods.bi_diagnose
-WHERE trade_date >= TRUNC(SYSDATE) - 6
-  AND trade_date <  TRUNC(SYSDATE) + 1
-GROUP BY trade_date, diag_name
-ORDER BY trade_date DESC, diag_count DESC
-FETCH FIRST 20 ROWS ONLY;
+SELECT stat_date, diag_name, diag_count FROM (
+  SELECT TO_CHAR(trade_date, 'YYYY-MM-DD') AS stat_date,
+         diag_name,
+         SUM(NVL(diag_total, 0)) AS diag_count
+  FROM poweretl_ods.bi_diagnose
+  WHERE trade_date >= TRUNC(SYSDATE) - 6
+    AND trade_date <  TRUNC(SYSDATE) + 1
+  GROUP BY trade_date, diag_name
+  ORDER BY trade_date DESC, diag_count DESC
+) WHERE ROWNUM <= 20;

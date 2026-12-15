@@ -15,16 +15,7 @@ public class ReceptSlotOverview implements Serializable {
     /** 挂号人次 */
     private Long regCount = 0L;
 
-    /** 已接诊人次 */
+    /** 接诊人次 */
     private Long receptCount = 0L;
-
-    /** 待接诊人次 */
-    private Long pendingCount = 0L;
-
-    /** 平均候诊时长(分钟) */
-    private Double avgWaitMinutes = 0.0;
-
-    /** 平均接诊时长(分钟) */
-    private Double avgReceptMinutes = 0.0;
 
 }

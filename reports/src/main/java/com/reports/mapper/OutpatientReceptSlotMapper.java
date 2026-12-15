@@ -1,5 +1,6 @@
 package com.reports.mapper;
 
+import com.reports.dto.response.common.DeptDictItem;
 import com.reports.dto.response.outpatient.recept.ReceptSlotOverview;
 import com.reports.entity.ReceptSlotDoctorCellRow;
 import com.reports.entity.ReceptSlotHourRow;
@@ -26,6 +27,10 @@ public interface OutpatientReceptSlotMapper {
                                                @Param("endDate") Date endDate,
                                                @Param("deptCode") String deptCode,
                                                @Param("doctorCode") String doctorCode);
+
+    /** 查询所选日期范围内有效数据涉及的科室 */
+    List<DeptDictItem> queryDeptOptions(@Param("startDate") Date startDate,
+                                         @Param("endDate") Date endDate);
 
     /** 查询医生×时段汇总行(按挂号时间归段) */
     List<ReceptSlotDoctorCellRow> queryDoctorSlotRows(@Param("startDate") Date startDate,

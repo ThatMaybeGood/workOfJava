@@ -1494,12 +1494,25 @@ const MockService = {
     getReceptSlotStats(params = {}) {
         return new Promise((resolve) => {
             setTimeout(() => {
-                const slots = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'];
-                const regCounts = [180, 260, 230, 150, 60, 140, 190, 170, 110, 65, 20];
-                const receptCounts = [90, 170, 240, 210, 120, 110, 160, 185, 135, 70, 10];
+                const slots = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
+                const regByHour = { 7: 12, 8: 180, 9: 260, 10: 230, 11: 150, 12: 60, 13: 140, 14: 190, 15: 170, 16: 110, 17: 65, 18: 20, 19: 8 };
+                const recByHour = { 8: 90, 9: 170, 10: 240, 11: 210, 12: 120, 13: 110, 14: 160, 15: 185, 16: 135, 17: 70, 18: 10 };
+                const regCounts = slots.map((_, h) => regByHour[h] || 0);
+                const receptCounts = slots.map((_, h) => recByHour[h] || 0);
+                const regTotal = regCounts.reduce((a, b) => a + b, 0);
+                const receptTotal = receptCounts.reduce((a, b) => a + b, 0);
                 resolve({
                     code: 200,
                     data: {
+                        overview: {
+                            regCount: regTotal,
+                            receptCount: receptTotal
+                        },
+                        depts: [
+                            { deptCode: '1001', deptName: '心血管内科' },
+                            { deptCode: '1002', deptName: '呼吸内科' },
+                            { deptCode: '1003', deptName: '消化内科' }
+                        ],
                         chart: { slots, regCounts, receptCounts }
                     }
                 });

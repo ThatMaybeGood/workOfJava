@@ -30,12 +30,14 @@
 
     <!-- 柱状图：周期内按诊断名称汇总取TOP N -->
     <select id="queryTopDiag" resultType="com.reports.dto.response.outpatient.diag.DiagRankItem">
-        SELECT diag_name AS diagName, SUM(NVL(diag_total, 0)) AS diagCount
-        FROM poweretl_ods.bi_diagnose
-        <include refid="filterWhere"/>
-        GROUP BY diag_name
-        ORDER BY diagCount DESC, diag_name
-        FETCH FIRST #{topN} ROWS ONLY
+        SELECT diagName, diagCount FROM (
+            SELECT diag_name AS diagName, SUM(NVL(diag_total, 0)) AS diagCount
+            FROM poweretl_ods.bi_diagnose
+            <include refid="filterWhere"/>
+            GROUP BY diag_name
+            ORDER BY diagCount DESC, diag_name
+        )
+        WHERE ROWNUM &lt;= #{topN}
     </select>
 
     <!-- 表格：按日期+诊断名称汇总，日期倒序、人次倒序 -->

@@ -5,6 +5,7 @@
     <sql id="filterWhere">
         WHERE stat_date &gt;= #{startDate}
           AND stat_date &lt; #{endDate} + 1
+          AND returned_date IS NULL
         <if test="deptCode != null and deptCode != ''">
             AND dept_code = #{deptCode}
         </if>
@@ -13,47 +14,49 @@
         </if>
     </sql>
 
-    <!-- 概览：明细行直接求均值，无需权重修正 -->
+    <!-- 概览：有效挂号单总数与已接诊人次 -->
     <select id="queryOverview" resultType="com.reports.dto.response.outpatient.recept.ReceptSlotOverview">
         SELECT COUNT(1) AS regCount,
-               COUNT(recept_time) AS receptCount,
-               COUNT(1) - COUNT(recept_time) AS pendingCount,
-               ROUND(AVG(CASE WHEN recept_time IS NOT NULL THEN (recept_time - reg_time) * 1440 END), 2) AS avgWaitMinutes,
-               ROUND(AVG(CASE WHEN finish_time IS NOT NULL AND recept_time IS NOT NULL
-                              THEN (finish_time - recept_time) * 1440 END), 2) AS avgReceptMinutes
+               COUNT(recept_time) AS receptCount
         FROM TR_OUTP_REG_RECEPT_DTL
         <include refid="filterWhere"/>
     </select>
 
-    <!-- 趋势图：固定08:00~18:00整点，每个整点代表前一小时(09:00=08:00~09:00)，挂号按REG_TIME归段，接诊按RECEPT_TIME归段 -->
+    <!-- 趋势图：按挂号/接诊时间所属小时归段(00~23)，前端固定展示24个整点 -->
     <select id="queryTimeSlotChart" resultType="com.reports.entity.ReceptSlotHourRow">
         SELECT hourNo,
                SUM(regCount) AS regCount,
                SUM(receptCount) AS receptCount
         FROM (
-            SELECT LEAST(GREATEST(TO_NUMBER(TO_CHAR(reg_time, 'HH24')) + 1, 8), 18) AS hourNo,
+            SELECT TO_NUMBER(TO_CHAR(reg_time, 'HH24')) AS hourNo,
                    COUNT(1) AS regCount,
-                   0 AS receptCount,
-                   0 AS waitMinutesSum,
-                   0 AS receptMinutesSum,
-                   0 AS finishedCount
+                   0 AS receptCount
             FROM TR_OUTP_REG_RECEPT_DTL
             <include refid="filterWhere"/>
-            GROUP BY LEAST(GREATEST(TO_NUMBER(TO_CHAR(reg_time, 'HH24')) + 1, 8), 18)
+            GROUP BY TO_NUMBER(TO_CHAR(reg_time, 'HH24'))
             UNION ALL
-            SELECT LEAST(GREATEST(TO_NUMBER(TO_CHAR(recept_time, 'HH24')) + 1, 8), 18) AS hourNo,
+            SELECT TO_NUMBER(TO_CHAR(recept_time, 'HH24')) AS hourNo,
                    0 AS regCount,
-                   COUNT(1) AS receptCount,
-                   SUM((recept_time - reg_time) * 1440) AS waitMinutesSum,
-                   SUM(CASE WHEN finish_time IS NOT NULL THEN (finish_time - recept_time) * 1440 END) AS receptMinutesSum,
-                   COUNT(finish_time) AS finishedCount
+                   COUNT(1) AS receptCount
             FROM TR_OUTP_REG_RECEPT_DTL
             <include refid="filterWhere"/>
               AND recept_time IS NOT NULL
-            GROUP BY LEAST(GREATEST(TO_NUMBER(TO_CHAR(recept_time, 'HH24')) + 1, 8), 18)
+            GROUP BY TO_NUMBER(TO_CHAR(recept_time, 'HH24'))
         )
         GROUP BY hourNo
         ORDER BY hourNo
+    </select>
+
+    <!-- 科室选项：从有效挂号数据中去重提取 -->
+    <select id="queryDeptOptions" resultType="com.reports.dto.response.common.DeptDictItem">
+        SELECT DISTINCT dept_code AS deptCode,
+               dept_name AS deptName
+        FROM TR_OUTP_REG_RECEPT_DTL
+        WHERE stat_date &gt;= #{startDate}
+          AND stat_date &lt; #{endDate} + 1
+          AND returned_date IS NULL
+          AND dept_code IS NOT NULL
+        ORDER BY dept_name
     </select>
 
     <!-- 医生×时段矩阵：按医生+挂号小时汇总，前端可切换展示挂号/接诊/候诊/接诊时长 -->
