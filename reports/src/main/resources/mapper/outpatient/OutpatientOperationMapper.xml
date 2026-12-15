@@ -7,39 +7,49 @@
     <!-- ============================================================ -->
     <select id="querySummaryByDateAndDept" resultType="com.reports.entity.OutpatientOperationEntity">
         SELECT
-            SUM(NVL(a.total_visits, 0))-SUM(NVL(a.return_visits, 0)) AS totalVisits,  --门诊量(总就诊人次-复诊人次)
-            SUM(NVL(a.famous_expert, 0)) AS famousExpert,       -- 名医出诊人次
-            SUM(NVL(a.special_expert, 0)) AS specialExpert,     -- 特需专家出诊人次
-            SUM(NVL(a.known_expert, 0)) AS knownExpert,         -- 知名专家出诊人次
-            SUM(NVL(a.expert_a, 0)) AS expertA,                 -- 专家A出诊人次
-            SUM(NVL(a.expert_b, 0)) AS expertB,                 -- 专家B出诊人次
-            SUM(NVL(a.ordinary, 0)) AS ordinary,                -- 普通门诊出诊人次
-            -- 出诊单元: 抽数侧两列写反, effective列实际存的是出诊单元总数, 按实际语义互换读取
-            SUM(NVL(a.unit_famous_total, 0)) AS unitFamousEffective,         -- 名医有效出诊单元
-            SUM(NVL(a.unit_famous_effective, 0)) AS unitFamousTotal,         -- 名医出诊单元总数
-            SUM(NVL(a.unit_special_total, 0)) AS unitSpecialEffective,       -- 特需有效出诊单元
-            SUM(NVL(a.unit_special_effective, 0)) AS unitSpecialTotal,       -- 特需出诊单元总数
-            SUM(NVL(a.unit_known_total, 0)) AS unitKnownEffective,           -- 知名专家有效出诊单元
-            SUM(NVL(a.unit_known_effective, 0)) AS unitKnownTotal,           -- 知名专家出诊单元总数
-            SUM(NVL(a.unit_a_total, 0)) AS unitAEffective,                   -- 专家A有效出诊单元
-            SUM(NVL(a.unit_a_effective, 0)) AS unitATotal,                   -- 专家A出诊单元总数
-            SUM(NVL(a.unit_b_total, 0)) AS unitBEffective,                   -- 专家B有效出诊单元
-            SUM(NVL(a.unit_b_effective, 0)) AS unitBTotal,                   -- 专家B出诊单元总数
-            SUM(NVL(a.unit_ordinary_total, 0)) AS unitOrdinaryEffective,     -- 普通有效出诊单元
-            SUM(NVL(a.unit_ordinary_effective, 0)) AS unitOrdinaryTotal,     -- 普通出诊单元总数
-            SUM(NVL(a.appointment_total, 0)) AS appointmentTotal,  -- 预约总数
-            SUM(NVL(a.appointment_count, 0)) AS appointmentCount,  -- 预约数
-            SUM(NVL(a.appt_reg_count, 0)) AS apptRegCount,         -- 预约挂号数(预约挂号率分子)
-            SUM(NVL(a.total_reg_count, 0)) AS totalRegCount,       -- 总号数(预约挂号率分母)
-            SUM(NVL(a.self_pay_total, 0)) AS selfPayTotal,         -- 自助缴费总数(智慧结算率分母)
-            SUM(NVL(a.self_settle_count, 0)) AS selfSettleCount,   -- 自助结算数(智慧结算率分子)
-            SUM(NVL(a.return_visits, 0)) AS returnVisits,        -- 复诊人次
-            SUM(NVL(a.no_window_count, 0)) AS treatCount,        -- 非窗口挂号数(预约诊疗率分子=本值-退号量)
-            MAX(a.unit) AS unit,                                 -- 出诊单元
+            SUM(NVL(a.total_visits, 0)) AS grossVisits,         -- 总就诊人次(含退号)
+            SUM(NVL(a.total_visits, 0))-SUM(NVL(a.return_visits, 0)) AS totalVisits, -- 门诊量(总号数-退号量)
+            COUNT(DISTINCT a.clinic_name) AS visitCount,        -- 出诊人次(按出诊人去重)
+            COUNT(DISTINCT CASE WHEN a.category_mark = '名医专家' THEN a.clinic_name END) AS famousExpert,
+            COUNT(DISTINCT CASE WHEN a.category_mark = '特需专家' THEN a.clinic_name END) AS specialExpert,
+            COUNT(DISTINCT CASE WHEN a.category_mark = '知名专家' THEN a.clinic_name END) AS knownExpert,
+            COUNT(DISTINCT CASE WHEN a.category_mark = '专家A类' THEN a.clinic_name END) AS expertA,
+            COUNT(DISTINCT CASE WHEN a.category_mark = '专家B类' THEN a.clinic_name END) AS expertB,
+            COUNT(DISTINCT CASE WHEN a.category_mark = '普通门诊' THEN a.clinic_name END) AS ordinary,
+            SUM(NVL(a.unit_famous_effective, 0)) AS unitFamousEffective,     -- 名医有效出诊单元
+            SUM(NVL(a.unit_famous_total, 0)) AS unitFamousTotal,             -- 名医出诊单元总数
+            SUM(NVL(a.unit_special_effective, 0)) AS unitSpecialEffective,   -- 特需有效出诊单元
+            SUM(NVL(a.unit_special_total, 0)) AS unitSpecialTotal,           -- 特需出诊单元总数
+            SUM(NVL(a.unit_known_effective, 0)) AS unitKnownEffective,       -- 知名专家有效出诊单元
+            SUM(NVL(a.unit_known_total, 0)) AS unitKnownTotal,               -- 知名专家出诊单元总数
+            SUM(NVL(a.unit_a_effective, 0)) AS unitAEffective,               -- 专家A有效出诊单元
+            SUM(NVL(a.unit_a_total, 0)) AS unitATotal,                       -- 专家A出诊单元总数
+            SUM(NVL(a.unit_b_effective, 0)) AS unitBEffective,               -- 专家B有效出诊单元
+            SUM(NVL(a.unit_b_total, 0)) AS unitBTotal,                       -- 专家B出诊单元总数
+            SUM(NVL(a.unit_ordinary_effective, 0)) AS unitOrdinaryEffective, -- 普通有效出诊单元
+            SUM(NVL(a.unit_ordinary_total, 0)) AS unitOrdinaryTotal,         -- 普通出诊单元总数
+            SUM(NVL(a.appoint_count, 0)) AS appointCount,        -- 预约挂号数(预约挂号率分子)
+            SUM(NVL(a.total_visits, 0)) AS totalRegCount,        -- 总号数(预约挂号率分母)
+            sp.selfPayTotal,                                     -- 自助缴费总数(按日去重后汇总)
+            sp.selfSettleCount,                                  -- 自助结算数(按日去重后汇总)
+            SUM(NVL(a.return_visits, 0)) AS returnVisits,        -- 退号人次
+            SUM(NVL(a.no_window_count, 0)) AS treatCount,        -- 非窗口挂号数(预约诊疗率分子, 已排除退号)
             ROUND(AVG(NVL(o.avg_waiting_time_new, 0)), 1) AS efficiency -- 平均等候时长(tr_hrap_opd_overview每日一条,按stat_date左连,无数据计0)
         FROM TR_OUTP_OP a
         LEFT JOIN tr_hrap_opd_overview o
         ON o.stat_date = a.stat_date
+        CROSS JOIN (
+            SELECT NVL(SUM(day_pay.self_pay_total), 0) AS selfPayTotal,
+                   NVL(SUM(day_pay.self_settle_count), 0) AS selfSettleCount
+            FROM (
+                SELECT stat_date,
+                       MAX(NVL(self_pay_total, 0)) AS self_pay_total,
+                       MAX(NVL(self_settle_count, 0)) AS self_settle_count
+                FROM TR_OUTP_OP
+                WHERE stat_date BETWEEN #{startDate} AND #{endDate}
+                GROUP BY stat_date
+            ) day_pay
+        ) sp
         WHERE a.stat_date BETWEEN #{startDate} AND #{endDate}
         <if test="deptCode != null and deptCode != ''">
             AND a.dept_code = #{deptCode}
@@ -53,33 +63,30 @@
         SELECT
             d.dept_code AS deptCode,
             d.dept_name AS deptName,
-            SUM(NVL(total_visits, 0)) AS totalVisits,         -- 总就诊人次(分组表未扣复诊,与汇总口径不同)
-            SUM(NVL(famous_expert, 0)) AS famousExpert,       -- 名医出诊人次
-            SUM(NVL(special_expert, 0)) AS specialExpert,     -- 特需专家出诊人次
-            SUM(NVL(known_expert, 0)) AS knownExpert,         -- 知名专家出诊人次
-            SUM(NVL(expert_a, 0)) AS expertA,                 -- 专家A出诊人次
-            SUM(NVL(expert_b, 0)) AS expertB,                 -- 专家B出诊人次
-            SUM(NVL(ordinary, 0)) AS ordinary,                -- 普通门诊出诊人次
-            -- 出诊单元: 抽数侧两列写反, effective列实际存的是出诊单元总数, 按实际语义互换读取
-            SUM(NVL(unit_famous_total, 0)) AS unitFamousEffective,         -- 名医有效出诊单元
-            SUM(NVL(unit_famous_effective, 0)) AS unitFamousTotal,         -- 名医出诊单元总数
-            SUM(NVL(unit_special_total, 0)) AS unitSpecialEffective,       -- 特需有效出诊单元
-            SUM(NVL(unit_special_effective, 0)) AS unitSpecialTotal,       -- 特需出诊单元总数
-            SUM(NVL(unit_known_total, 0)) AS unitKnownEffective,           -- 知名专家有效出诊单元
-            SUM(NVL(unit_known_effective, 0)) AS unitKnownTotal,           -- 知名专家出诊单元总数
-            SUM(NVL(unit_a_total, 0)) AS unitAEffective,                   -- 专家A有效出诊单元
-            SUM(NVL(unit_a_effective, 0)) AS unitATotal,                   -- 专家A出诊单元总数
-            SUM(NVL(unit_b_total, 0)) AS unitBEffective,                   -- 专家B有效出诊单元
-            SUM(NVL(unit_b_effective, 0)) AS unitBTotal,                   -- 专家B出诊单元总数
-            SUM(NVL(unit_ordinary_total, 0)) AS unitOrdinaryEffective,     -- 普通有效出诊单元
-            SUM(NVL(unit_ordinary_effective, 0)) AS unitOrdinaryTotal,     -- 普通出诊单元总数
-            SUM(NVL(appointment_total, 0)) AS appointmentTotal,  -- 预约总数
-            SUM(NVL(appointment_count, 0)) AS appointmentCount,  -- 预约数
-            SUM(NVL(appt_reg_count, 0)) AS apptRegCount,         -- 预约挂号数(预约挂号率分子)
-            SUM(NVL(total_reg_count, 0)) AS totalRegCount,       -- 总号数(预约挂号率分母)
-            SUM(NVL(return_visits, 0)) AS returnVisits,          -- 复诊人次
-            SUM(NVL(no_window_count, 0)) AS treatCount,          -- 非窗口挂号数(预约诊疗率分子=本值-退号量)
-            MAX(unit) AS unit,                                   -- 出诊单元
+            SUM(NVL(a.total_visits, 0))-SUM(NVL(a.return_visits, 0)) AS totalVisits, -- 门诊量(总号数-退号量)
+            COUNT(DISTINCT a.clinic_name) AS visitCount,        -- 出诊人次(按出诊人去重)
+            COUNT(DISTINCT CASE WHEN a.category_mark = '名医专家' THEN a.clinic_name END) AS famousExpert,
+            COUNT(DISTINCT CASE WHEN a.category_mark = '特需专家' THEN a.clinic_name END) AS specialExpert,
+            COUNT(DISTINCT CASE WHEN a.category_mark = '知名专家' THEN a.clinic_name END) AS knownExpert,
+            COUNT(DISTINCT CASE WHEN a.category_mark = '专家A类' THEN a.clinic_name END) AS expertA,
+            COUNT(DISTINCT CASE WHEN a.category_mark = '专家B类' THEN a.clinic_name END) AS expertB,
+            COUNT(DISTINCT CASE WHEN a.category_mark = '普通门诊' THEN a.clinic_name END) AS ordinary,
+            SUM(NVL(a.unit_famous_effective, 0)) AS unitFamousEffective,     -- 名医有效出诊单元
+            SUM(NVL(a.unit_famous_total, 0)) AS unitFamousTotal,             -- 名医出诊单元总数
+            SUM(NVL(a.unit_special_effective, 0)) AS unitSpecialEffective,   -- 特需有效出诊单元
+            SUM(NVL(a.unit_special_total, 0)) AS unitSpecialTotal,           -- 特需出诊单元总数
+            SUM(NVL(a.unit_known_effective, 0)) AS unitKnownEffective,       -- 知名专家有效出诊单元
+            SUM(NVL(a.unit_known_total, 0)) AS unitKnownTotal,               -- 知名专家出诊单元总数
+            SUM(NVL(a.unit_a_effective, 0)) AS unitAEffective,               -- 专家A有效出诊单元
+            SUM(NVL(a.unit_a_total, 0)) AS unitATotal,                       -- 专家A出诊单元总数
+            SUM(NVL(a.unit_b_effective, 0)) AS unitBEffective,               -- 专家B有效出诊单元
+            SUM(NVL(a.unit_b_total, 0)) AS unitBTotal,                       -- 专家B出诊单元总数
+            SUM(NVL(a.unit_ordinary_effective, 0)) AS unitOrdinaryEffective, -- 普通有效出诊单元
+            SUM(NVL(a.unit_ordinary_total, 0)) AS unitOrdinaryTotal,         -- 普通出诊单元总数
+            SUM(NVL(a.appoint_count, 0)) AS appointCount,        -- 预约挂号数(预约挂号率分子)
+            SUM(NVL(a.total_visits, 0)) AS totalRegCount,        -- 总号数(预约挂号率分母)
+            SUM(NVL(a.return_visits, 0)) AS returnVisits,        -- 退号人次
+            SUM(NVL(a.no_window_count, 0)) AS treatCount,        -- 非窗口挂号数(预约诊疗率分子, 已排除退号)
             ROUND(AVG(NVL(w.waiting_time, 0)), 1) AS efficiency  -- 平均等候时长(tr_hrap_opd_waiting_time.waiting_time按stat_date+dept_code关联,空取0)
         FROM TR_OUTP_OP a
         LEFT JOIN TR_DEPT_DICT d

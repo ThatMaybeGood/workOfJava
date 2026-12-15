@@ -337,63 +337,48 @@ public final class ReportTestDataSeeder {
     }
 
     private static void seedOutpatientOperation(Connection conn) throws SQLException {
+        String[] categories = {"名医专家", "特需专家", "知名专家", "专家A类", "专家B类", "普通门诊"};
         List<Object[]> op = new ArrayList<Object[]>();
         for (int d = 0; d < DAYS; d++) {
             Date day = dayAt(d);
             for (int i = 0; i < DEPTS.length; i++) {
                 String code = DEPTS[i][0];
-                String name = DEPTS[i][1];
+                int selfPayTotal = rnd(200, 800);
+                int selfSettleCount = (int) (selfPayTotal * 0.6);
+                for (int c = 0; c < categories.length; c++) {
+                    String category = categories[c];
+                    int total = rnd(30, 150);
+                    int returnVisits = rnd(0, 10);
+                    int appointCount = (int) (total * 0.6);
+                    int noWindowCount = rnd(20, 80);
+                    String doctorNo = "D" + String.format("%03d", i * 6 + c + 1);
+                    String scheduleId = code + "|" + day + "|上午";
 
-                int famous = rnd(5, 30);
-                int special = rnd(3, 20);
-                int known = rnd(4, 25);
-                int expertA = rnd(8, 40);
-                int expertB = rnd(6, 35);
-                int ordinary = rnd(40, 160);
-                int total = famous + special + known + expertA + expertB + ordinary;
-
-                int uFamousE = rnd(2, 8);
-                int uFamousT = uFamousE + rnd(1, 4);
-                int uSpecialE = rnd(2, 7);
-                int uSpecialT = uSpecialE + rnd(1, 3);
-                int uKnownE = rnd(2, 9);
-                int uKnownT = uKnownE + rnd(1, 4);
-                int uAE = rnd(3, 12);
-                int uAT = uAE + rnd(1, 5);
-                int uBE = rnd(3, 11);
-                int uBT = uBE + rnd(1, 5);
-                int uOrdE = rnd(10, 30);
-                int uOrdT = uOrdE + rnd(2, 8);
-
-                int appointTotal = total + rnd(0, 30);
-                int appointCount = Math.max(1, (int) (appointTotal * 0.6));
-
-                // TR_OUTP_OP —— 门诊运行源表(按日期+科室)
-                op.add(new Object[]{
-                        day, code, Integer.valueOf(total),
-                        Integer.valueOf(famous), Integer.valueOf(special), Integer.valueOf(known),
-                        Integer.valueOf(expertA), Integer.valueOf(expertB), Integer.valueOf(ordinary),
-                        // 源表两列写反: effective列存的是出诊单元总数, 与抽数侧一致
-                        Integer.valueOf(uFamousT), Integer.valueOf(uFamousE),
-                        Integer.valueOf(uSpecialT), Integer.valueOf(uSpecialE),
-                        Integer.valueOf(uKnownT), Integer.valueOf(uKnownE),
-                        Integer.valueOf(uAT), Integer.valueOf(uAE),
-                        Integer.valueOf(uBT), Integer.valueOf(uBE),
-                        Integer.valueOf(uOrdT), Integer.valueOf(uOrdE),
-                        Integer.valueOf(appointTotal), Integer.valueOf(appointCount),
-                        Integer.valueOf(rnd(5, 40)), Integer.valueOf(rnd(10, 60)),
-                        (d % 2 == 0) ? "上午" : "下午"
-                });
-
+                    op.add(new Object[]{
+                            day, code, Integer.valueOf(total), Integer.valueOf(returnVisits),
+                            Integer.valueOf(appointCount), Integer.valueOf(noWindowCount),
+                            Integer.valueOf(selfPayTotal), Integer.valueOf(selfSettleCount),
+                            scheduleId, doctorNo,
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(1), Integer.valueOf(0), Integer.valueOf(0),
+                            Integer.valueOf(0), Integer.valueOf(0), Integer.valueOf(0),
+                            category
+                    });
+                }
             }
         }
-        batch(conn, "INSERT INTO TR_OUTP_OP (stat_date, dept_code, total_visits, famous_expert,"
-                + " special_expert, known_expert, expert_a, expert_b, ordinary, unit_famous_effective,"
-                + " unit_famous_total, unit_special_effective, unit_special_total, unit_known_effective,"
-                + " unit_known_total, unit_a_effective, unit_a_total, unit_b_effective, unit_b_total,"
-                + " unit_ordinary_effective, unit_ordinary_total, appointment_total, appointment_count,"
-                + " return_visits, treat_count, unit)"
-                + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", op);
+        batch(conn, "INSERT INTO TR_OUTP_OP (stat_date, dept_code, total_visits, return_visits,"
+                + " appoint_count, no_window_count, self_pay_total, self_settle_count, schedule_id, clinic_name,"
+                + " unit_famous_effective, unit_famous_total, unit_special_effective, unit_special_total,"
+                + " unit_known_effective, unit_known_total, unit_a_effective, unit_a_total,"
+                + " unit_b_effective, unit_b_total, unit_ordinary_effective, unit_ordinary_total,"
+                + " famous_expert, special_expert, known_expert, expert_a, expert_b, ordinary, category_mark)"
+                + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", op);
 
         out.println("  [门诊运行] TR_OUTP_OP=" + op.size());
     }

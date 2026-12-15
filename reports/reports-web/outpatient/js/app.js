@@ -311,9 +311,9 @@ class ReportController {
         const fmt = (v) => (Number(v) || 0).toLocaleString();
         const tips = {
             totalVisitsTip: `总就诊人次：${fmt(data.grossVisits)} 人<br>退号人次：${fmt(data.returnVisits)} 人<br>门诊量 = 总就诊人次 - 退号人次`,
-            appointmentRateTip: `非窗口挂号数：${fmt(data.treatCount)} 人<br>退号人次：${fmt(data.returnVisits)} 人<br>门诊量：${fmt(data.totalVisits)} 人<br>预约诊疗率 = (非窗口挂号数 - 退号人次) ÷ 门诊量`,
+            appointmentRateTip: `非窗口挂号数：${fmt(data.treatCount)} 人<br>门诊量：${fmt(data.totalVisits)} 人<br>预约诊疗率 = 非窗口挂号数 ÷ 门诊量`,
             apptRegRateTip: `预约挂号数：${fmt(data.apptRegCount)} 人<br>总号数：${fmt(data.totalRegCount)} 人<br>预约挂号率 = 预约挂号数 ÷ 总号数`,
-            visitCountTip: '名医专家 + 特需专家 + 知名专家 + 专家A类 + 专家B类 + 普通门诊 出诊人次之和',
+            visitCountTip: '按出诊人（医生工号，无医生取科室）去重统计；各专家类别分别按出诊人去重',
             examRateTip: `自助结算数：${fmt(data.selfSettleCount)} 笔<br>自助缴费总数：${fmt(data.selfPayTotal)} 笔<br>智慧结算率 = 自助结算数 ÷ 自助缴费总数`,
             efficiencyTip: '统计周期内全院平均候诊时长（分钟）<br>按日取门诊候诊概览均值汇总',
             unitTip: '左侧为有效出诊单元数，右侧为出诊单元总数，按各专家类型汇总'

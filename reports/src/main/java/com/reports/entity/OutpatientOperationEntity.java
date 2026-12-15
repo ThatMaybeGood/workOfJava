@@ -8,7 +8,7 @@ import java.io.Serializable;
 import java.util.Date;
 
 /**
- * 门诊运行数据统计-概览（表：TR_OUTP_OP）
+ * 门诊运行数据统计-概览（表：TR_OUTP_OP，对齐SP_OutpDailyStats_1012输出列）
  */
 @Data
 @TableName("TR_OUTP_OP")
@@ -16,37 +16,49 @@ public class OutpatientOperationEntity implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    /** 统计日期（复合主键） */
+    /** 统计日期 */
     @TableField("stat_date")
     private Date statDate;
 
-    /** 科室代码（复合主键） */
+    /** 科室代码 */
     @TableField("dept_code")
     private String deptCode;
 
-    /** 科室名称 */
-    @TableField("dept_name")
-    private String deptName;
+    /** 出诊单元标识(clinic_label|yyyymmdd|time_desc) */
+    @TableField("schedule_id")
+    private String scheduleId;
 
-    /** 出诊单元（复合主键） */
-    @TableField("unit")
-    private String unit;
+    /** 出诊医生工号或科室 */
+    @TableField("clinic_name")
+    private String clinicName;
 
-    /** 平均等候时长(查询别名efficiency: 概览取tr_hrap_opd_overview.avg_waiting_time_new, 科室取tr_hrap_opd_waiting_time.waiting_time) */
-    @TableField(exist = false)
-    private Double efficiency;
-
-    /** 自助缴费总数(智慧结算率分母) */
-    @TableField("self_pay_total")
-    private Integer selfPayTotal;
-
-    /** 自助结算数(智慧结算率分子) */
-    @TableField("self_settle_count")
-    private Integer selfSettleCount;
+    /** 专家类别 */
+    @TableField("category_mark")
+    private String categoryMark;
 
     /** 门诊量 */
     @TableField("total_visits")
     private Integer totalVisits;
+
+    /** 退号数 */
+    @TableField("return_visits")
+    private Integer returnVisits;
+
+    /** 预约挂号数(预约挂号率分子) */
+    @TableField("appoint_count")
+    private Integer appointCount;
+
+    /** 非窗口挂号数(预约诊疗率分子基数) */
+    @TableField("no_window_count")
+    private Integer treatCount;
+
+    /** 自助缴费总数(智慧结算率分母, 日粒度) */
+    @TableField("self_pay_total")
+    private Integer selfPayTotal;
+
+    /** 自助结算数(智慧结算率分子, 日粒度) */
+    @TableField("self_settle_count")
+    private Integer selfSettleCount;
 
     /** 出诊人次-名医专家 */
     @TableField("famous_expert")
@@ -120,47 +132,30 @@ public class OutpatientOperationEntity implements Serializable {
     @TableField("unit_ordinary_total")
     private Integer unitOrdinaryTotal;
 
-    /** 预约总数 */
-    @TableField("appointment_total")
-    private Integer appointmentTotal;
-
-    /** 预约数 */
-    @TableField("appointment_count")
-    private Integer appointmentCount;
-
-    /** 预约挂号数(预约挂号率分子) */
-    @TableField("appt_reg_count")
-    private Integer apptRegCount;
-
-    /** 总号数(预约挂号率分母) */
-    @TableField("total_reg_count")
-    private Integer totalRegCount;
-
-    /** 退号数 */
-    @TableField("return_visits")
-    private Integer returnVisits;
-
-    /** 非窗口挂号数(预约诊疗率分子基数) */
-    @TableField("no_window_count")
-    private Integer treatCount;
-
-    /** 创建时间 */
     @TableField("create_time")
     private Date createTime;
 
-    /** 更新时间 */
     @TableField("update_time")
     private Date updateTime;
 
-    /** 扩展字段1 */
-    @TableField("ext1")
-    private String ext1;
+    /** 科室名称(关联TR_DEPT_DICT) */
+    @TableField(exist = false)
+    private String deptName;
 
-    /** 扩展字段2 */
-    @TableField("ext2")
-    private String ext2;
+    /** 平均等候时长 */
+    @TableField(exist = false)
+    private Double efficiency;
 
-    /** 扩展字段3 */
-    @TableField("ext3")
-    private String ext3;
+    /** 出诊人次(按clinic_name去重) */
+    @TableField(exist = false)
+    private Integer visitCount;
+
+    /** 总号数(预约挂号率分母=total_visits合计) */
+    @TableField(exist = false)
+    private Integer totalRegCount;
+
+    /** 总就诊人次(未扣退号) */
+    @TableField(exist = false)
+    private Integer grossVisits;
+
 }

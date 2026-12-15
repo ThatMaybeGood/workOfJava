@@ -161,41 +161,47 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         log.info("使用 JdbcTemplate 查询概览数据");
 
         String sql = "SELECT " +
-                "SUM(NVL(a.total_visits, 0)) AS totalVisits, " +
-                "SUM(NVL(a.famous_expert, 0)) AS famousExpert, " +
-                "SUM(NVL(a.special_expert, 0)) AS specialExpert, " +
-                "SUM(NVL(a.known_expert, 0)) AS knownExpert, " +
-                "SUM(NVL(a.expert_a, 0)) AS expertA, " +
-                "SUM(NVL(a.expert_b, 0)) AS expertB, " +
-                "SUM(NVL(a.ordinary, 0)) AS ordinary, " +
-                // 出诊单元: 抽数侧两列写反, effective列实际存的是出诊单元总数, 按实际语义互换读取
-                "SUM(NVL(a.unit_famous_total, 0)) AS unitFamousEffective, " +
-                "SUM(NVL(a.unit_famous_effective, 0)) AS unitFamousTotal, " +
-                "SUM(NVL(a.unit_special_total, 0)) AS unitSpecialEffective, " +
-                "SUM(NVL(a.unit_special_effective, 0)) AS unitSpecialTotal, " +
-                "SUM(NVL(a.unit_known_total, 0)) AS unitKnownEffective, " +
-                "SUM(NVL(a.unit_known_effective, 0)) AS unitKnownTotal, " +
-                "SUM(NVL(a.unit_a_total, 0)) AS unitAEffective, " +
-                "SUM(NVL(a.unit_a_effective, 0)) AS unitATotal, " +
-                "SUM(NVL(a.unit_b_total, 0)) AS unitBEffective, " +
-                "SUM(NVL(a.unit_b_effective, 0)) AS unitBTotal, " +
-                "SUM(NVL(a.unit_ordinary_total, 0)) AS unitOrdinaryEffective, " +
-                "SUM(NVL(a.unit_ordinary_effective, 0)) AS unitOrdinaryTotal, " +
-                "SUM(NVL(a.appointment_total, 0)) AS appointmentTotal, " +
-                "SUM(NVL(a.appointment_count, 0)) AS appointmentCount, " +
-                "SUM(NVL(a.appt_reg_count, 0)) AS apptRegCount, " +
-                "SUM(NVL(a.total_reg_count, 0)) AS totalRegCount, " +
-                "SUM(NVL(a.self_pay_total, 0)) AS selfPayTotal, " +
-                "SUM(NVL(a.self_settle_count, 0)) AS selfSettleCount, " +
+                "SUM(NVL(a.total_visits, 0)) AS grossVisits, " +
+                "SUM(NVL(a.total_visits, 0)) - SUM(NVL(a.return_visits, 0)) AS totalVisits, " +
+                "COUNT(DISTINCT a.clinic_name) AS visitCount, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '名医专家' THEN a.clinic_name END) AS famousExpert, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '特需专家' THEN a.clinic_name END) AS specialExpert, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '知名专家' THEN a.clinic_name END) AS knownExpert, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '专家A类' THEN a.clinic_name END) AS expertA, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '专家B类' THEN a.clinic_name END) AS expertB, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '普通门诊' THEN a.clinic_name END) AS ordinary, " +
+                "SUM(NVL(a.unit_famous_effective, 0)) AS unitFamousEffective, " +
+                "SUM(NVL(a.unit_famous_total, 0)) AS unitFamousTotal, " +
+                "SUM(NVL(a.unit_special_effective, 0)) AS unitSpecialEffective, " +
+                "SUM(NVL(a.unit_special_total, 0)) AS unitSpecialTotal, " +
+                "SUM(NVL(a.unit_known_effective, 0)) AS unitKnownEffective, " +
+                "SUM(NVL(a.unit_known_total, 0)) AS unitKnownTotal, " +
+                "SUM(NVL(a.unit_a_effective, 0)) AS unitAEffective, " +
+                "SUM(NVL(a.unit_a_total, 0)) AS unitATotal, " +
+                "SUM(NVL(a.unit_b_effective, 0)) AS unitBEffective, " +
+                "SUM(NVL(a.unit_b_total, 0)) AS unitBTotal, " +
+                "SUM(NVL(a.unit_ordinary_effective, 0)) AS unitOrdinaryEffective, " +
+                "SUM(NVL(a.unit_ordinary_total, 0)) AS unitOrdinaryTotal, " +
+                "SUM(NVL(a.appoint_count, 0)) AS appointCount, " +
+                "SUM(NVL(a.total_visits, 0)) AS totalRegCount, " +
+                "sp.selfPayTotal AS selfPayTotal, " +
+                "sp.selfSettleCount AS selfSettleCount, " +
                 "SUM(NVL(a.return_visits, 0)) AS returnVisits, " +
                 "SUM(NVL(a.no_window_count, 0)) AS treatCount, " +
                 // 平均等候时长: tr_hrap_opd_overview每日一条按stat_date左连,无数据计0
                 "ROUND(AVG(NVL(o.avg_waiting_time_new, 0)), 1) AS efficiency " +
                 "FROM TR_OUTP_OP a " +
                 "LEFT JOIN tr_hrap_opd_overview o ON o.stat_date = a.stat_date " +
+                "CROSS JOIN (SELECT NVL(SUM(day_pay.self_pay_total), 0) AS selfPayTotal, " +
+                "NVL(SUM(day_pay.self_settle_count), 0) AS selfSettleCount FROM (" +
+                "SELECT stat_date, MAX(NVL(self_pay_total, 0)) AS self_pay_total, " +
+                "MAX(NVL(self_settle_count, 0)) AS self_settle_count FROM TR_OUTP_OP " +
+                "WHERE stat_date BETWEEN ? AND ? GROUP BY stat_date) day_pay) sp " +
                 "WHERE a.stat_date BETWEEN ? AND ? ";
 
         List<Object> params = new ArrayList<>();
+        params.add(request.getStartDate());
+        params.add(request.getEndDate());
         params.add(request.getStartDate());
         params.add(request.getEndDate());
         if (request.getDeptCode() != null && !request.getDeptCode().isEmpty()) {
@@ -215,36 +221,35 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
     private PageResult<TableItem> queryTableByJdbc(OutpatientOperationRequest request, Integer page, Integer pageSize) {
         log.info("使用 JdbcTemplate 查询表格数据");
 
-        String baseSql = "SELECT a.dept_code AS deptCode, a.dept_name AS deptName, " +
-                "SUM(NVL(total_visits, 0)) AS totalVisits, " +
-                "SUM(NVL(famous_expert, 0)) AS famousExpert, " +
-                "SUM(NVL(special_expert, 0)) AS specialExpert, " +
-                "SUM(NVL(known_expert, 0)) AS knownExpert, " +
-                "SUM(NVL(expert_a, 0)) AS expertA, " +
-                "SUM(NVL(expert_b, 0)) AS expertB, " +
-                "SUM(NVL(ordinary, 0)) AS ordinary, " +
-                // 出诊单元: 抽数侧两列写反, effective列实际存的是出诊单元总数, 按实际语义互换读取
-                "SUM(NVL(unit_famous_total, 0)) AS unitFamousEffective, " +
-                "SUM(NVL(unit_famous_effective, 0)) AS unitFamousTotal, " +
-                "SUM(NVL(unit_special_total, 0)) AS unitSpecialEffective, " +
-                "SUM(NVL(unit_special_effective, 0)) AS unitSpecialTotal, " +
-                "SUM(NVL(unit_known_total, 0)) AS unitKnownEffective, " +
-                "SUM(NVL(unit_known_effective, 0)) AS unitKnownTotal, " +
-                "SUM(NVL(unit_a_total, 0)) AS unitAEffective, " +
-                "SUM(NVL(unit_a_effective, 0)) AS unitATotal, " +
-                "SUM(NVL(unit_b_total, 0)) AS unitBEffective, " +
-                "SUM(NVL(unit_b_effective, 0)) AS unitBTotal, " +
-                "SUM(NVL(unit_ordinary_total, 0)) AS unitOrdinaryEffective, " +
-                "SUM(NVL(unit_ordinary_effective, 0)) AS unitOrdinaryTotal, " +
-                "SUM(NVL(appointment_total, 0)) AS appointmentTotal, " +
-                "SUM(NVL(appointment_count, 0)) AS appointmentCount, " +
-                "SUM(NVL(appt_reg_count, 0)) AS apptRegCount, " +
-                "SUM(NVL(total_reg_count, 0)) AS totalRegCount, " +
-                "SUM(NVL(return_visits, 0)) AS returnVisits, " +
-                "SUM(NVL(no_window_count, 0)) AS treatCount, " +
+        String baseSql = "SELECT d.dept_code AS deptCode, d.dept_name AS deptName, " +
+                "SUM(NVL(a.total_visits, 0)) - SUM(NVL(a.return_visits, 0)) AS totalVisits, " +
+                "COUNT(DISTINCT a.clinic_name) AS visitCount, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '名医专家' THEN a.clinic_name END) AS famousExpert, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '特需专家' THEN a.clinic_name END) AS specialExpert, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '知名专家' THEN a.clinic_name END) AS knownExpert, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '专家A类' THEN a.clinic_name END) AS expertA, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '专家B类' THEN a.clinic_name END) AS expertB, " +
+                "COUNT(DISTINCT CASE WHEN a.category_mark = '普通门诊' THEN a.clinic_name END) AS ordinary, " +
+                "SUM(NVL(a.unit_famous_effective, 0)) AS unitFamousEffective, " +
+                "SUM(NVL(a.unit_famous_total, 0)) AS unitFamousTotal, " +
+                "SUM(NVL(a.unit_special_effective, 0)) AS unitSpecialEffective, " +
+                "SUM(NVL(a.unit_special_total, 0)) AS unitSpecialTotal, " +
+                "SUM(NVL(a.unit_known_effective, 0)) AS unitKnownEffective, " +
+                "SUM(NVL(a.unit_known_total, 0)) AS unitKnownTotal, " +
+                "SUM(NVL(a.unit_a_effective, 0)) AS unitAEffective, " +
+                "SUM(NVL(a.unit_a_total, 0)) AS unitATotal, " +
+                "SUM(NVL(a.unit_b_effective, 0)) AS unitBEffective, " +
+                "SUM(NVL(a.unit_b_total, 0)) AS unitBTotal, " +
+                "SUM(NVL(a.unit_ordinary_effective, 0)) AS unitOrdinaryEffective, " +
+                "SUM(NVL(a.unit_ordinary_total, 0)) AS unitOrdinaryTotal, " +
+                "SUM(NVL(a.appoint_count, 0)) AS appointCount, " +
+                "SUM(NVL(a.total_visits, 0)) AS totalRegCount, " +
+                "SUM(NVL(a.return_visits, 0)) AS returnVisits, " +
+                "SUM(NVL(a.no_window_count, 0)) AS treatCount, " +
                 // 平均等候时长: tr_hrap_opd_waiting_time.waiting_time按stat_date+dept_code关联,空取0
                 "ROUND(AVG(NVL(w.waiting_time, 0)), 1) AS efficiency " +
                 "FROM TR_OUTP_OP a " +
+                "LEFT JOIN TR_DEPT_DICT d ON a.dept_code = d.dept_code " +
                 "LEFT JOIN tr_hrap_opd_waiting_time w ON w.stat_date = a.stat_date AND w.dept_code = a.dept_code " +
                 "WHERE a.stat_date BETWEEN ? AND ? ";
 
@@ -256,10 +261,10 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
             params.add(request.getDeptCode());
         }
         if (request.getDeptName() != null && !request.getDeptName().isEmpty()) {
-            baseSql += "AND a.dept_name LIKE '%' || ? || '%' ";
+            baseSql += "AND d.dept_name LIKE '%' || ? || '%' ";
             params.add(request.getDeptName());
         }
-        baseSql += "GROUP BY a.dept_code, a.dept_name ORDER BY totalVisits DESC";
+        baseSql += "GROUP BY d.dept_code, d.dept_name ORDER BY totalVisits DESC";
 
         String pageSql = OraclePageUtil.wrapOffsetFetchPage(baseSql, page, pageSize);
 
@@ -344,9 +349,8 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         int ordinary = getInt(map, "ordinary");
         int treatCount = getInt(map, "treatCount");
         int returnVisits = getInt(map, "returnVisits");
-
-        // 出诊人次 = 所有专家类人次之和
-        int visitCount = famousExpert + specialExpert + knownExpert + expertA + expertB + ordinary;
+        int grossVisits = getInt(map, "grossVisits");
+        int visitCount = getInt(map, "visitCount");
 
         // 有效出诊单元 = 所有 unit_??_effective 之和
         int effectiveUnits = getInt(map, "unitFamousEffective")
@@ -365,14 +369,14 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
 
         OverviewData overview = new OverviewData();
         overview.setTotalVisits(totalVisits);
-        // 预约诊疗率 = (非窗口挂号数-退号量)/(total_visits-return_visits)
-        overview.setAppointmentRate(calcRate(treatCount - returnVisits, totalVisits - returnVisits));
-        int apptRegCount = getInt(map, "apptRegCount");
+        // 预约诊疗率 = 非窗口挂号数(已排除退号)/门诊量
+        overview.setAppointmentRate(calcRate(treatCount, totalVisits - returnVisits));
+        int apptRegCount = getInt(map, "appointCount");
         int totalRegCount = getInt(map, "totalRegCount");
         overview.setApptRegRate(calcRate(apptRegCount, totalRegCount));
         overview.setApptRegCount(apptRegCount);
         overview.setTotalRegCount(totalRegCount);
-        overview.setGrossVisits(totalVisits);
+        overview.setGrossVisits(grossVisits);
         overview.setReturnVisits(returnVisits);
         overview.setTreatCount(treatCount);
         overview.setSelfSettleCount(getInt(map, "selfSettleCount"));
@@ -417,8 +421,9 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         int ordinary = entity.getOrdinary() != null ? entity.getOrdinary() : 0;
         int returnVisits = entity.getReturnVisits() != null ? entity.getReturnVisits() : 0;
         int treatCount = entity.getTreatCount() != null ? entity.getTreatCount() : 0;
+        int grossVisits = entity.getGrossVisits() != null ? entity.getGrossVisits() : totalVisits + returnVisits;
+        int visitCount = entity.getVisitCount() != null ? entity.getVisitCount() : 0;
 
-        int visitCount = famousExpert + specialExpert + knownExpert + expertA + expertB + ordinary;
         int effectiveUnits = sumNonNull(
                 entity.getUnitFamousEffective(), entity.getUnitSpecialEffective(),
                 entity.getUnitKnownEffective(), entity.getUnitAEffective(),
@@ -430,14 +435,14 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
 
         OverviewData overview = new OverviewData();
         overview.setTotalVisits(totalVisits);
-        // 预约诊疗率 = (非窗口挂号数-退号量)/门诊量(totalVisits在SQL已=total_visits-return_visits)
-        overview.setAppointmentRate(calcRate(treatCount - returnVisits, totalVisits));
-        int apptRegCount = entity.getApptRegCount() != null ? entity.getApptRegCount() : 0;
+        // 预约诊疗率 = 非窗口挂号数(已排除退号)/门诊量(totalVisits在SQL已=total_visits-return_visits)
+        overview.setAppointmentRate(calcRate(treatCount, totalVisits));
+        int apptRegCount = entity.getAppointCount() != null ? entity.getAppointCount() : 0;
         int totalRegCount = entity.getTotalRegCount() != null ? entity.getTotalRegCount() : 0;
         overview.setApptRegRate(calcRate(apptRegCount, totalRegCount));
         overview.setApptRegCount(apptRegCount);
         overview.setTotalRegCount(totalRegCount);
-        overview.setGrossVisits(totalVisits + returnVisits);
+        overview.setGrossVisits(grossVisits);
         overview.setReturnVisits(returnVisits);
         overview.setTreatCount(treatCount);
         overview.setVisitCount(visitCount);
@@ -481,8 +486,8 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         int ordinary = entity.getOrdinary() != null ? entity.getOrdinary() : 0;
         int treatCount = entity.getTreatCount() != null ? entity.getTreatCount() : 0;
         int returnVisits = entity.getReturnVisits() != null ? entity.getReturnVisits() : 0;
+        int visitCount = entity.getVisitCount() != null ? entity.getVisitCount() : 0;
 
-        int visitCount = famousExpert + specialExpert + knownExpert + expertA + expertB + ordinary;
         int effectiveUnits = sumNonNull(
                 entity.getUnitFamousEffective(), entity.getUnitSpecialEffective(),
                 entity.getUnitKnownEffective(), entity.getUnitAEffective(),
@@ -496,8 +501,8 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         item.setDeptCode(entity.getDeptCode());
         item.setDeptName(entity.getDeptName());
         item.setTotalVisits(entity.getTotalVisits() != null ? entity.getTotalVisits() : 0);
-        item.setAppointmentRate(calcRate(treatCount - returnVisits, item.getTotalVisits() - returnVisits));
-        int apptRegCount = entity.getApptRegCount() != null ? entity.getApptRegCount() : 0;
+        item.setAppointmentRate(calcRate(treatCount, item.getTotalVisits()));
+        int apptRegCount = entity.getAppointCount() != null ? entity.getAppointCount() : 0;
         int totalRegCount = entity.getTotalRegCount() != null ? entity.getTotalRegCount() : 0;
         item.setApptRegRate(calcRate(apptRegCount, totalRegCount));
         item.setApptRegCount(apptRegCount);
@@ -536,8 +541,8 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         int ordinary = rs.getInt("ORDINARY");
         int treatCount = rs.getInt("TREATCOUNT");
         int returnVisits = rs.getInt("RETURNVISITS");
+        int visitCount = rs.getInt("VISITCOUNT");
 
-        int visitCount = famousExpert + specialExpert + knownExpert + expertA + expertB + ordinary;
         int effectiveUnits = rs.getInt("UNITFAMOUSEFFECTIVE")
                 + rs.getInt("UNITSPECIALEFFECTIVE")
                 + rs.getInt("UNITKNOWNEFFECTIVE")
@@ -555,8 +560,8 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
         item.setDeptCode(rs.getString("DEPTCODE"));
         item.setDeptName(rs.getString("DEPTNAME"));
         item.setTotalVisits(rs.getInt("TOTALVISITS"));
-        item.setAppointmentRate(calcRate(treatCount - returnVisits, rs.getInt("TOTALVISITS") - returnVisits));
-        int apptRegCount = rs.getInt("APPTREGCOUNT");
+        item.setAppointmentRate(calcRate(treatCount, item.getTotalVisits()));
+        int apptRegCount = rs.getInt("APPOINTCOUNT");
         int totalRegCount = rs.getInt("TOTALREGCOUNT");
         item.setApptRegRate(calcRate(apptRegCount, totalRegCount));
         item.setApptRegCount(apptRegCount);

@@ -141,3 +141,74 @@ END;
 SELECT column_name, data_type, data_default, comments
 FROM user_col_comments c JOIN user_tab_cols t ON t.table_name = c.table_name AND t.column_name = c.column_name
 WHERE c.table_name = 'TR_OUTP_OP' AND c.column_name IN ('APPT_REG_COUNT', 'TOTAL_REG_COUNT');
+
+-- ============================================================
+-- 2026-12-15 中间表 TR_OUTP_OP 按 HIS 存储过程 SP_OutpDailyStats_1012 输出列重建
+-- 旧结构(含 dept_name / appointment_* / appt_reg_count / total_reg_count / unit)废弃，重建后由存储过程重新抽取
+-- 口径说明:
+--   1) unit_*_effective = 有效出诊单元(挂号+预约>=15), unit_*_total = 出诊单元总数(语义已纠正, 报表不再互换)
+--   2) 预约挂号率 = SUM(appoint_count) / SUM(total_visits)
+--   3) 门诊量 = SUM(total_visits) - SUM(return_visits)
+--   4) 出诊人次 = COUNT(DISTINCT clinic_name), 六类专家按 category_mark + clinic_name 去重
+--   5) self_pay_total / self_settle_count 为全院日粒度(每行重复), 报表按 stat_date 去重后汇总
+--   6) 平均等候时长仍由 TR_HRAP_OPD_OVERVIEW / TR_HRAP_OPD_WAITING_TIME 提供
+-- ============================================================
+DECLARE
+    v_cnt NUMBER;
+BEGIN
+    SELECT COUNT(1) INTO v_cnt FROM user_tab_cols
+    WHERE table_name = 'TR_OUTP_OP' AND column_name = 'SCHEDULE_ID';
+    IF v_cnt = 0 THEN
+        EXECUTE IMMEDIATE 'DROP TABLE TR_OUTP_OP CASCADE CONSTRAINTS';
+        EXECUTE IMMEDIATE q'[CREATE TABLE TR_OUTP_OP (
+            STAT_DATE               DATE            NOT NULL,   -- 日期
+            DEPT_CODE               VARCHAR2(50),               -- 科室编码(visit_dept)
+            TOTAL_VISITS            NUMBER(10)      DEFAULT 0,  -- 总号数/总就诊人次(含退号)
+            RETURN_VISITS           NUMBER(10)      DEFAULT 0,  -- 退号量
+            APPOINT_COUNT           NUMBER(10)      DEFAULT 0,  -- 预约挂号数(预约挂号率分子)
+            NO_WINDOW_COUNT         NUMBER(10)      DEFAULT 0,  -- 非窗口挂号数(OPERATOR_NO=9101且未退号)
+            SELF_PAY_TOTAL          NUMBER(10)      DEFAULT 0,  -- 自助缴费总数(全院日粒度)
+            SELF_SETTLE_COUNT       NUMBER(10)      DEFAULT 0,  -- 自助结算数(全院日粒度)
+            SCHEDULE_ID             VARCHAR2(200),              -- 出诊单元(clinic_label|yyyymmdd|time_desc)
+            CLINIC_NAME             VARCHAR2(50),               -- 出诊人(DOCTOR_NO, 空取CLINIC_DEPT)
+            UNIT_FAMOUS_EFFECTIVE   NUMBER(10)      DEFAULT 0,  -- 有效-名医专家
+            UNIT_FAMOUS_TOTAL       NUMBER(10)      DEFAULT 0,  -- 出诊-名医专家
+            UNIT_SPECIAL_EFFECTIVE  NUMBER(10)      DEFAULT 0,  -- 有效-特需专家
+            UNIT_SPECIAL_TOTAL      NUMBER(10)      DEFAULT 0,  -- 出诊-特需专家
+            UNIT_KNOWN_EFFECTIVE    NUMBER(10)      DEFAULT 0,  -- 有效-知名专家
+            UNIT_KNOWN_TOTAL        NUMBER(10)      DEFAULT 0,  -- 出诊-知名专家
+            UNIT_A_EFFECTIVE        NUMBER(10)      DEFAULT 0,  -- 有效-专家A类
+            UNIT_A_TOTAL            NUMBER(10)      DEFAULT 0,  -- 出诊-专家A类
+            UNIT_B_EFFECTIVE        NUMBER(10)      DEFAULT 0,  -- 有效-专家B类
+            UNIT_B_TOTAL            NUMBER(10)      DEFAULT 0,  -- 出诊-专家B类
+            UNIT_ORDINARY_EFFECTIVE NUMBER(10)      DEFAULT 0,  -- 有效-普通门诊
+            UNIT_ORDINARY_TOTAL     NUMBER(10)      DEFAULT 0,  -- 出诊-普通门诊
+            FAMOUS_EXPERT           NUMBER(10)      DEFAULT 0,  -- 名医专家单元标记(报表出诊人次改按CLINIC_NAME去重)
+            SPECIAL_EXPERT          NUMBER(10)      DEFAULT 0,  -- 特需专家单元标记
+            KNOWN_EXPERT            NUMBER(10)      DEFAULT 0,  -- 知名专家单元标记
+            EXPERT_A                NUMBER(10)      DEFAULT 0,  -- 专家A类单元标记
+            EXPERT_B                NUMBER(10)      DEFAULT 0,  -- 专家B类单元标记
+            ORDINARY                NUMBER(10)      DEFAULT 0,  -- 普通门诊单元标记
+            CATEGORY_MARK           VARCHAR2(20),               -- 专家类别(名医专家/特需专家/知名专家/专家A类/专家B类/普通门诊)
+            CREATE_TIME             DATE            DEFAULT SYSDATE,
+            UPDATE_TIME             DATE            DEFAULT SYSDATE
+        )]';
+        EXECUTE IMMEDIATE 'CREATE INDEX IDX_TR_OUTP_OP_DATE ON TR_OUTP_OP(STAT_DATE)';
+        EXECUTE IMMEDIATE 'CREATE INDEX IDX_TR_OUTP_OP_DEPT ON TR_OUTP_OP(DEPT_CODE)';
+        EXECUTE IMMEDIATE 'CREATE INDEX IDX_TR_OUTP_OP_SCHED ON TR_OUTP_OP(STAT_DATE, SCHEDULE_ID)';
+        EXECUTE IMMEDIATE 'COMMENT ON TABLE TR_OUTP_OP IS ''门诊运行源表(SP_OutpDailyStats_1012每日抽取)''';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN TR_OUTP_OP.APPOINT_COUNT IS ''预约挂号数(预约挂号率分子)''';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN TR_OUTP_OP.TOTAL_VISITS IS ''总号数/总就诊人次(含退号, 预约挂号率分母)''';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN TR_OUTP_OP.CLINIC_NAME IS ''出诊人(DOCTOR_NO, 空取CLINIC_DEPT; 出诊人次按此列去重)''';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN TR_OUTP_OP.UNIT_FAMOUS_EFFECTIVE IS ''有效-名医专家(>=15人)''';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN TR_OUTP_OP.UNIT_FAMOUS_TOTAL IS ''出诊-名医专家总数''';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN TR_OUTP_OP.SELF_PAY_TOTAL IS ''自助缴费总数(全院日粒度, 每行重复, 报表按日去重)''';
+        EXECUTE IMMEDIATE 'COMMENT ON COLUMN TR_OUTP_OP.SELF_SETTLE_COUNT IS ''自助结算数(全院日粒度, 每行重复, 报表按日去重)''';
+    END IF;
+END;
+/
+
+-- 验证: 应包含 SCHEDULE_ID / CLINIC_NAME / CATEGORY_MARK / APPOINT_COUNT, 无旧列 UNIT / DEPT_NAME / APPT_REG_COUNT
+SELECT column_name, data_type, comments
+FROM user_col_comments c JOIN user_tab_cols t ON t.table_name = c.table_name AND t.column_name = c.column_name
+WHERE c.table_name = 'TR_OUTP_OP' ORDER BY t.column_id;

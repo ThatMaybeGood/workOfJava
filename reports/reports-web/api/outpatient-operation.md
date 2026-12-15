@@ -123,8 +123,19 @@
 | result.sub_msg | string | 业务响应消息 |
 | result.success | boolean | 是否成功 |
 | body | object | 业务数据 |
-| body.overview | object | 统计概览数据（新增 apptRegRate=预约挂号率，apptRegCount=预约挂号数，totalRegCount=总号数，取自 TR_OUTP_OP.APPT_REG_COUNT / TOTAL_REG_COUNT） |
+| body.overview | object | 统计概览数据（含 apptRegRate=预约挂号率，apptRegCount=预约挂号数=SUM(appoint_count)，totalRegCount=总号数=SUM(total_visits)） |
 | body.table | object | 表格分页数据（行内含 apptRegRate / apptRegCount / totalRegCount，位于平均等候时长 efficiency 之后） |
+
+## 数据源与口径说明
+
+- **中间表**：`TR_OUTP_OP`（2026-12-15 起按 HIS 存储过程 `SP_OutpDailyStats_1012` 输出列重建，DDL 见 `docs/ddl/01_门诊运行数据统计.sql`）。
+- **门诊量**：`SUM(total_visits) - SUM(return_visits)`。
+- **预约诊疗率**：`SUM(no_window_count) / 门诊量`（`no_window_count` 为 `OPERATOR_NO='9101' AND returned_date IS NULL` 的非窗口挂号数）。
+- **预约挂号率**：`SUM(appoint_count) / SUM(total_visits)`。
+- **出诊人次**：按出诊人 `clinic_name`（`DOCTOR_NO`，空取 `CLINIC_DEPT`）去重统计，即 `COUNT(DISTINCT clinic_name)`；六类专家分别按 `category_mark` + `clinic_name` 去重。
+- **有效出诊单元 / 出诊单元**：`unit_*_effective`（挂号+预约≥15）/ `unit_*_total`（排班总数），六类求和。
+- **智慧结算率**：`SUM(按日去重后的 self_settle_count) / SUM(按日去重后的 self_pay_total)`（源过程为全院日粒度，每行重复存储，查询按 `stat_date` 去重汇总）。
+- **平均等候时长**：概览取 `TR_HRAP_OPD_OVERVIEW.AVG_WAITING_TIME_NEW`，科室表格取 `TR_HRAP_OPD_WAITING_TIME.WAITING_TIME`。
 | body.table.list | array | 科室门诊量统计列表 |
 | body.table.total | number | 总记录数 |
 | body.table.page | number | 当前页码 |
