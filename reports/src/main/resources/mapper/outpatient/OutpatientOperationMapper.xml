@@ -30,30 +30,34 @@
             SUM(NVL(a.unit_ordinary_total, 0)) AS unitOrdinaryTotal,         -- 普通出诊单元总数
             SUM(NVL(a.appoint_count, 0)) AS appointCount,        -- 预约挂号数(预约挂号率分子)
             SUM(NVL(a.total_visits, 0)) AS totalRegCount,        -- 总号数(预约挂号率分母)
-            sp.selfPayTotal,                                     -- 自助缴费总数(按日去重后汇总)
-            sp.selfSettleCount,                                  -- 自助结算数(按日去重后汇总)
             SUM(NVL(a.return_visits, 0)) AS returnVisits,        -- 退号人次
-            SUM(NVL(a.no_window_count, 0)) AS treatCount,        -- 非窗口挂号数(预约诊疗率分子, 已排除退号)
-            ROUND(AVG(NVL(o.avg_waiting_time_new, 0)), 1) AS efficiency -- 平均等候时长(tr_hrap_opd_overview每日一条,按stat_date左连,无数据计0)
+            SUM(NVL(a.no_window_count, 0)) AS treatCount         -- 非窗口挂号数(预约诊疗率分子, 已排除退号)
         FROM TR_OUTP_OP a
-        LEFT JOIN tr_hrap_opd_overview o
-        ON o.stat_date = a.stat_date
-        CROSS JOIN (
-            SELECT NVL(SUM(day_pay.self_pay_total), 0) AS selfPayTotal,
-                   NVL(SUM(day_pay.self_settle_count), 0) AS selfSettleCount
-            FROM (
-                SELECT stat_date,
-                       MAX(NVL(self_pay_total, 0)) AS self_pay_total,
-                       MAX(NVL(self_settle_count, 0)) AS self_settle_count
-                FROM TR_OUTP_OP
-                WHERE stat_date BETWEEN #{startDate} AND #{endDate}
-                GROUP BY stat_date
-            ) day_pay
-        ) sp
         WHERE a.stat_date BETWEEN #{startDate} AND #{endDate}
         <if test="deptCode != null and deptCode != ''">
             AND a.dept_code = #{deptCode}
         </if>
+    </select>
+
+    <!-- 智慧结算率：源过程按全院日粒度重复存储，先按日去重再汇总 -->
+    <select id="queryDailySelfPay" resultType="java.util.Map">
+        SELECT NVL(SUM(day_pay.self_pay_total), 0) AS selfPayTotal,
+               NVL(SUM(day_pay.self_settle_count), 0) AS selfSettleCount
+        FROM (
+            SELECT stat_date,
+                   MAX(NVL(self_pay_total, 0)) AS self_pay_total,
+                   MAX(NVL(self_settle_count, 0)) AS self_settle_count
+            FROM TR_OUTP_OP
+            WHERE stat_date BETWEEN #{startDate} AND #{endDate}
+            GROUP BY stat_date
+        ) day_pay
+    </select>
+
+    <!-- 概览平均等候时长 -->
+    <select id="queryAvgWaitingTime" resultType="java.lang.Double">
+        SELECT ROUND(AVG(NVL(avg_waiting_time_new, 0)), 1)
+        FROM TR_HRAP_OPD_OVERVIEW
+        WHERE stat_date BETWEEN #{startDate} AND #{endDate}
     </select>
 
     <!-- ============================================================ -->

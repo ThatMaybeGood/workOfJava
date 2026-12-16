@@ -184,24 +184,12 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
                 "SUM(NVL(a.unit_ordinary_total, 0)) AS unitOrdinaryTotal, " +
                 "SUM(NVL(a.appoint_count, 0)) AS appointCount, " +
                 "SUM(NVL(a.total_visits, 0)) AS totalRegCount, " +
-                "sp.selfPayTotal AS selfPayTotal, " +
-                "sp.selfSettleCount AS selfSettleCount, " +
                 "SUM(NVL(a.return_visits, 0)) AS returnVisits, " +
-                "SUM(NVL(a.no_window_count, 0)) AS treatCount, " +
-                // 平均等候时长: tr_hrap_opd_overview每日一条按stat_date左连,无数据计0
-                "ROUND(AVG(NVL(o.avg_waiting_time_new, 0)), 1) AS efficiency " +
+                "SUM(NVL(a.no_window_count, 0)) AS treatCount " +
                 "FROM TR_OUTP_OP a " +
-                "LEFT JOIN tr_hrap_opd_overview o ON o.stat_date = a.stat_date " +
-                "CROSS JOIN (SELECT NVL(SUM(day_pay.self_pay_total), 0) AS selfPayTotal, " +
-                "NVL(SUM(day_pay.self_settle_count), 0) AS selfSettleCount FROM (" +
-                "SELECT stat_date, MAX(NVL(self_pay_total, 0)) AS self_pay_total, " +
-                "MAX(NVL(self_settle_count, 0)) AS self_settle_count FROM TR_OUTP_OP " +
-                "WHERE stat_date BETWEEN ? AND ? GROUP BY stat_date) day_pay) sp " +
                 "WHERE a.stat_date BETWEEN ? AND ? ";
 
         List<Object> params = new ArrayList<>();
-        params.add(request.getStartDate());
-        params.add(request.getEndDate());
         params.add(request.getStartDate());
         params.add(request.getEndDate());
         if (request.getDeptCode() != null && !request.getDeptCode().isEmpty()) {
@@ -211,10 +199,34 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
 
         try {
             Map<String, Object> result = jdbcTemplate.queryForMap(sql, params.toArray());
-            return buildOverviewData(result);
+            OverviewData overview = buildOverviewData(result);
+            fillSelfPayAndWaitingTime(overview, request);
+            return overview;
         } catch (Exception e) {
             log.warn("JdbcTemplate 查询失败，回退到 Mock 数据", e);
             return queryOverviewMock(request);
+        }
+    }
+
+    /** 智慧结算率与平均等候时长独立查询，单表异常不影响其他概览指标 */
+    private void fillSelfPayAndWaitingTime(OverviewData overview, OutpatientOperationRequest request) {
+        try {
+            Map<String, Object> selfPay = operationMapper.queryDailySelfPay(
+                    sqlDay(request.getStartDate()), sqlDay(request.getEndDate()));
+            int selfPayTotal = selfPay != null ? getInt(selfPay, "selfPayTotal") : 0;
+            int selfSettleCount = selfPay != null ? getInt(selfPay, "selfSettleCount") : 0;
+            overview.setSelfPayTotal(selfPayTotal);
+            overview.setSelfSettleCount(selfSettleCount);
+            overview.setExamRate(calcRate(selfSettleCount, selfPayTotal));
+        } catch (Exception e) {
+            log.warn("查询智慧结算率失败", e);
+        }
+        try {
+            Double avgWait = operationMapper.queryAvgWaitingTime(
+                    sqlDay(request.getStartDate()), sqlDay(request.getEndDate()));
+            overview.setEfficiency(avgWait != null ? avgWait : 0.0);
+        } catch (Exception e) {
+            log.warn("查询平均等候时长失败(检查TR_HRAP_OPD_OVERVIEW是否存在)", e);
         }
     }
 
@@ -301,10 +313,12 @@ public class OutpatientOperationServiceImpl implements OutpatientOperationServic
                     sqlDay(request.getStartDate()),
                     sqlDay(request.getEndDate()),
                     request.getDeptCode());
-            return buildOverviewData(entity);
+            OverviewData overview = buildOverviewData(entity);
+            fillSelfPayAndWaitingTime(overview, request);
+            return overview;
         } catch (Exception e) {
             log.warn("查询概览数据失败", e);
-            return new OverviewData();
+            return buildOverviewData(new OutpatientOperationEntity());
         }
     }
 

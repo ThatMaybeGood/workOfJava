@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 门诊运行数据 Mapper
@@ -25,6 +26,14 @@ public interface OutpatientOperationMapper extends BaseMapper<OutpatientOperatio
     OutpatientOperationEntity querySummaryByDateAndDept(@Param("startDate") java.sql.Date startDate,
                                                         @Param("endDate") java.sql.Date endDate,
                                                         @Param("deptCode") String deptCode);
+
+    /** 查询智慧结算率分子分母（全院日粒度去重后汇总） */
+    Map<String, Object> queryDailySelfPay(@Param("startDate") java.sql.Date startDate,
+                                          @Param("endDate") java.sql.Date endDate);
+
+    /** 查询全院平均等候时长 */
+    Double queryAvgWaitingTime(@Param("startDate") java.sql.Date startDate,
+                               @Param("endDate") java.sql.Date endDate);
 
     /**
      * 根据科室分组统计指定时间范围的数据
