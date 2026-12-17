@@ -50,6 +50,10 @@ reports:
     default-page: 1
     default-page-size: 10
 
+  # 报表查询结果缓存时长(支持30s/1m/2m, 0s=关闭缓存)
+  cache:
+    ttl: 60s
+
   # 人次日汇总(TR_OUTP_FIN_VISIT_DAY)自动维护
   visit-summary:
     # true=自动维护: 每日cron时刻滚动重算近7天+补齐缺失日(历史已手动回填, 全量重建见人次日汇总手册)

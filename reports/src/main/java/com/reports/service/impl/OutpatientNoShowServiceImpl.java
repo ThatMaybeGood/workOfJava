@@ -1,5 +1,6 @@
 package com.reports.service.impl;
 
+import com.reports.config.ReportCacheConfig;
 import com.reports.config.ReportDataConfig;
 import com.reports.dto.common.PageResult;
 import com.reports.dto.request.OutpatientNoShowRequest;
@@ -30,11 +31,13 @@ public class OutpatientNoShowServiceImpl implements OutpatientNoShowService {
 
     private final ReportDataConfig dataConfig;
     private final JdbcTemplate jdbcTemplate;
+    private final ReportCacheConfig cacheConfig;
 
     @Autowired
-    public OutpatientNoShowServiceImpl(ReportDataConfig dataConfig, JdbcTemplate jdbcTemplate) {
+    public OutpatientNoShowServiceImpl(ReportDataConfig dataConfig, JdbcTemplate jdbcTemplate, ReportCacheConfig cacheConfig) {
         this.dataConfig = dataConfig;
         this.jdbcTemplate = jdbcTemplate;
+        this.cacheConfig = cacheConfig;
     }
 
     @Autowired
@@ -190,8 +193,7 @@ public class OutpatientNoShowServiceImpl implements OutpatientNoShowService {
 
     // ==================== MyBatis-Plus 模式 ====================
 
-    /** 全度量缓存: 同一区间10min只算一次, 概览/科室表/属地/渠道/年龄五处共用(源表直查较重) */
-    private static final long MEASURE_TTL = 10 * 60 * 1000L;
+    /** 全度量缓存: 同一区间TTL内只算一次, 概览/科室表/属地/渠道/年龄五处共用 */
     private static final int MEASURE_CACHE_MAX = 20;
     private final Map<String, long[]> measureCacheAt = new ConcurrentHashMap<>();
     private final Map<String, List<Map<String, Object>>> measureCache = new ConcurrentHashMap<>();
@@ -202,7 +204,8 @@ public class OutpatientNoShowServiceImpl implements OutpatientNoShowService {
         String key = start.getTime() + "-" + end.getTime();
         long now = System.currentTimeMillis();
         long[] at = measureCacheAt.get(key);
-        if (at != null && now - at[0] <= MEASURE_TTL) {
+        long ttlMillis = cacheConfig.getTtlMillis();
+        if (ttlMillis > 0 && at != null && now - at[0] <= ttlMillis) {
             return measureCache.get(key);
         }
         List<Map<String, Object>> rows = noShowMapper.queryMeasureRange(start, end);

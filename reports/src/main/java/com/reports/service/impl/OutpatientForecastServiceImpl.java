@@ -1,5 +1,6 @@
 package com.reports.service.impl;
 
+import com.reports.config.ReportCacheConfig;
 import com.reports.config.ReportDataConfig;
 import com.reports.dto.request.OutpatientForecastRequest;
 import com.reports.dto.response.outpatient.forecast.ForecastDayRow;
@@ -29,14 +30,16 @@ public class OutpatientForecastServiceImpl implements OutpatientForecastService 
 
     private final ReportDataConfig dataConfig;
     private final JdbcTemplate jdbcTemplate;
+    private final ReportCacheConfig cacheConfig;
 
     @Autowired
     private OutpatientForecastMapper forecastMapper;
 
     @Autowired
-    public OutpatientForecastServiceImpl(ReportDataConfig dataConfig, JdbcTemplate jdbcTemplate) {
+    public OutpatientForecastServiceImpl(ReportDataConfig dataConfig, JdbcTemplate jdbcTemplate, ReportCacheConfig cacheConfig) {
         this.dataConfig = dataConfig;
         this.jdbcTemplate = jdbcTemplate;
+        this.cacheConfig = cacheConfig;
     }
 
     @Override
@@ -70,9 +73,8 @@ public class OutpatientForecastServiceImpl implements OutpatientForecastService 
 
     /**
      * 分段缓存: 过去段(门诊量按日聚合, 仅夜间抽数后变化)缓存至次日0点自动过期;
-     * 日预测整体10min刷新; 概览/月图/年图共用
+     * 日预测整体按reports.cache.ttl刷新; 概览/月图/年图共用
      */
-    private static final long FC_TTL = 10 * 60 * 1000L;
     private final Map<String, DailyContext> dailyCache = new ConcurrentHashMap<>();
     private final Map<String, List<MonthPoint>> yearCache = new ConcurrentHashMap<>();
     private final Map<String, PastEntry> pastVolCache = new ConcurrentHashMap<>();
@@ -104,7 +106,11 @@ public class OutpatientForecastServiceImpl implements OutpatientForecastService 
 
     private DailyContext dailyContextCached(OutpatientForecastRequest request) {
         String key = fcKey(request);
-        long expireAt = System.currentTimeMillis() + FC_TTL;
+        long ttlMillis = cacheConfig.getTtlMillis();
+        if (ttlMillis <= 0) {
+            return calcDailyForecast(request);
+        }
+        long expireAt = System.currentTimeMillis() + ttlMillis;
         DailyContext hit = dailyCache.get(key);
         if (hit != null && hit.expireAt > System.currentTimeMillis()) {
             return hit;

@@ -1,5 +1,6 @@
 package com.reports.service.impl;
 
+import com.reports.config.ReportCacheConfig;
 import com.reports.config.ReportDataConfig;
 import com.reports.dto.common.PageResult;
 import com.reports.dto.request.CashCashierSettlementRequest;
@@ -58,14 +59,16 @@ public class CashCashierSettlementServiceImpl implements CashCashierSettlementSe
 
     private final ReportDataConfig dataConfig;
     private final JdbcTemplate jdbcTemplate;
+    private final ReportCacheConfig cacheConfig;
 
     @Autowired
     private CashSettleMapper cashSettleMapper;
 
     @Autowired
-    public CashCashierSettlementServiceImpl(ReportDataConfig dataConfig, JdbcTemplate jdbcTemplate) {
+    public CashCashierSettlementServiceImpl(ReportDataConfig dataConfig, JdbcTemplate jdbcTemplate, ReportCacheConfig cacheConfig) {
         this.dataConfig = dataConfig;
         this.jdbcTemplate = jdbcTemplate;
+        this.cacheConfig = cacheConfig;
     }
 
     @Override
@@ -400,8 +403,7 @@ public class CashCashierSettlementServiceImpl implements CashCashierSettlementSe
         return v == null ? 0.0 : ((Number) v).doubleValue();
     }
 
-    /** 按收费员透视缓存：结果与所选收费员无关(收费员下拉只驱动图表), 10min TTL避免切人/翻页重扫全量 */
-    private static final long PIVOT_TTL = 10 * 60 * 1000L;
+    /** 按收费员透视缓存: 结果与所选收费员无关(收费员下拉只驱动图表), TTL内避免切人/翻页重扫全量 */
     private static final int PIVOT_CACHE_MAX = 20;
     private final Map<String, long[]> pivotCacheAt = new ConcurrentHashMap<>();
     private final Map<String, List<Map<String, Object>>> pivotCache = new ConcurrentHashMap<>();
@@ -410,7 +412,8 @@ public class CashCashierSettlementServiceImpl implements CashCashierSettlementSe
         String key = start.getTime() + "-" + end.getTime() + "-" + month;
         long now = System.currentTimeMillis();
         long[] at = pivotCacheAt.get(key);
-        if (at != null && now - at[0] <= PIVOT_TTL) {
+        long ttlMillis = cacheConfig.getTtlMillis();
+        if (ttlMillis > 0 && at != null && now - at[0] <= ttlMillis) {
             return pivotCache.get(key);
         }
         List<Map<String, Object>> rows = cashSettleMapper.queryMetricPivot(start, end, month, "operator", null);
