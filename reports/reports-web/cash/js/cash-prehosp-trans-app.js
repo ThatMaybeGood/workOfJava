@@ -1,6 +1,7 @@
 /**
  * 院前转住院统计
  * 日期×操作员 行(收据张数/人次)，只统计维护的有效操作员
+ * 行内/总计收据张数/人次可点击钻取，总计钻取去掉日期维度按操作员汇总
  * 操作员维护在弹窗内完成(搜索添加/有效开关/删除)，维护后刷新下拉
  */
 
@@ -31,6 +32,11 @@ class PreHospTransApp {
         this.maintPage = 1;
         this.maintPageSize = 10;
         this.delTarget = null;
+        this.drillPage = 1;
+        this.drillPageSize = 20;
+        this.drillList = [];
+        this.drillMode = 'total';
+        this.drillContext = null;
         this.bindEvents();
         this.initDatePicker();
         this.refreshOperatorOptions();
@@ -63,6 +69,24 @@ class PreHospTransApp {
             if (e.key === 'Enter') this.jumpToPage();
         });
         document.getElementById('exportBtn').addEventListener('click', () => this.exportMain());
+        // 收据张数/人次钻取：行内查该日期+操作员，总计去掉日期维度按操作员汇总
+        document.getElementById('tableBody').addEventListener('click', (e) => {
+            const td = e.target.closest('td.drill-cnt');
+            if (!td) return;
+            if (td.classList.contains('drill-total')) { this.drillTotal(); return; }
+            const tr = td.closest('tr');
+            const idx = Array.from(tr.parentNode.children).indexOf(tr);
+            const list = this.state.allList.slice(
+                (this.state.page - 1) * this.state.pageSize,
+                this.state.page * this.state.pageSize);
+            if (idx >= 0 && idx < list.length) this.drillRow(list[idx]);
+        });
+        document.getElementById('drillExportBtn').addEventListener('click', () => this.exportDrill());
+        document.getElementById('drillPageSizeSelect').addEventListener('change', (e) => {
+            this.drillPageSize = parseInt(e.target.value, 10);
+            this.drillPage = 1;
+            this.renderDrill();
+        });
         // 操作员维护弹窗
         document.getElementById('maintBtn').addEventListener('click', () => this.openMaintModal());
         document.getElementById('addNewBtn').addEventListener('click', () => this.startAddRow());
@@ -248,11 +272,13 @@ class PreHospTransApp {
         const start = (this.state.page - 1) * this.state.pageSize;
         const list = all.slice(start, start + this.state.pageSize);
         document.getElementById('tableEmpty').classList.toggle('d-none', all.length > 0);
-        let html = this.buildRowsHtml(list);
-        // 合计行：本页合计 + 总计，收据张数/人次各自求和
+        let html = this.buildRowsHtml(list, TABLE_COLUMNS, MERGE_KEYS, true);
+        // 合计行冻结底部：本页合计(当前页求和) + 总计(全范围求和，收据张数/人次可钻取)
         const sumKeys = ['rcptCnt', 'personCnt'];
         const totalRow = (label, sums, cls) =>
-            `<tr class="${cls} fw-bold">` + TABLE_COLUMNS.map(c => {
+            `<tr class="${cls} fw-bold sticky-total">` + TABLE_COLUMNS.map(c => {
+                if (label === '总计' && sumKeys.includes(c.key))
+                    return `<td class="text-primary drill-cnt drill-total" style="cursor:pointer">${sums[c.key]}</td>`;
                 if (sums[c.key] !== undefined) return `<td>${sums[c.key]}</td>`;
                 if (c.key === 'itemDate') return `<td>${label}</td>`;
                 return '<td></td>';
@@ -262,33 +288,133 @@ class PreHospTransApp {
         html += totalRow('总计', sumKeys.reduce((m, k) =>
             (m[k] = all.reduce((s, r) => s + (Number(r[k]) || 0), 0), m), {}), 'table-secondary');
         tbody.innerHTML = html;
+        const [pageTr, totalTr] = tbody.querySelectorAll('tr.sticky-total');
+        if (pageTr && totalTr) {
+            const h = totalTr.offsetHeight + 'px';
+            pageTr.querySelectorAll('td').forEach(td => td.style.bottom = h);
+        }
         this.renderPagination();
     }
 
     /** 纵向合并：相邻行 mergeKeys 的值全相同则合并，返回每列的 rowspan（被合并行记 0） */
-    calcSpans(list) {
+    calcSpans(list, mergeKeys = MERGE_KEYS) {
         const spans = list.map(() => ({}));
         let i = 0;
         while (i < list.length) {
             let j = i;
-            while (j + 1 < list.length && MERGE_KEYS.every(k => list[j + 1][k] === list[i][k])) j++;
-            MERGE_KEYS.forEach(k => spans[i][k] = j - i + 1);
-            for (let r = i + 1; r <= j; r++) MERGE_KEYS.forEach(k => spans[r][k] = 0);
+            while (j + 1 < list.length && mergeKeys.every(k => list[j + 1][k] === list[i][k])) j++;
+            mergeKeys.forEach(k => spans[i][k] = j - i + 1);
+            for (let r = i + 1; r <= j; r++) mergeKeys.forEach(k => spans[r][k] = 0);
             i = j + 1;
         }
         return spans;
     }
 
-    buildRowsHtml(list) {
-        const spans = this.calcSpans(list);
+    buildRowsHtml(list, columns = TABLE_COLUMNS, mergeKeys = MERGE_KEYS, clickable = false) {
+        const spans = this.calcSpans(list, mergeKeys);
         return list.map((row, i) => {
-            const tds = TABLE_COLUMNS.map(c => {
+            const tds = columns.map(c => {
                 if (spans[i][c.key] === 0) return '';
                 const rs = spans[i][c.key] > 1 ? ` rowspan="${spans[i][c.key]}"` : '';
+                if (clickable && ['rcptCnt', 'personCnt'].includes(c.key)) {
+                    return `<td${rs} class="text-primary drill-cnt" style="cursor:pointer">${escHtml(row[c.key])}</td>`;
+                }
                 return `<td${rs}>${escHtml(row[c.key])}</td>`;
             }).join('');
             return `<tr>${tds}</tr>`;
         }).join('');
+    }
+
+    // ==================== 明细钻取弹窗 ====================
+
+    /** 单行钻取：保留日期列，展示该日期(或月份)+操作员汇总 */
+    drillRow(row) {
+        const operLabel = row.operName || row.operNo;
+        this.drillMode = 'row';
+        this.drillContext = { range: row.itemDate, operNo: row.operNo, operLabel };
+        this.drillList = this.state.allList.filter(r => r.itemDate === row.itemDate && r.operNo === row.operNo);
+        this.openDrillModal(`院前转住院明细：${row.itemDate} ${operLabel}`);
+    }
+
+    /** 总计钻取：整个查询范围(带操作员筛选)去掉日期维度，按操作员汇总 */
+    drillTotal() {
+        const range = this.state.timeDimension === 'month'
+            ? `${this.state.startDate.slice(0, 7)}~${this.state.endDate.slice(0, 7)}`
+            : `${this.state.startDate}~${this.state.endDate}`;
+        const select = document.getElementById('operatorFilter');
+        const operLabel = this.state.operatorNo
+            ? (select.options[select.selectedIndex]?.textContent || this.state.operatorNo) : '';
+        const agg = new Map();
+        this.state.allList.forEach(r => {
+            const cur = agg.get(r.operNo) || { operNo: r.operNo, operName: r.operName, rcptCnt: 0, personCnt: 0 };
+            cur.rcptCnt += Number(r.rcptCnt) || 0;
+            cur.personCnt += Number(r.personCnt) || 0;
+            agg.set(r.operNo, cur);
+        });
+        this.drillMode = 'total';
+        this.drillContext = { range, operNo: this.state.operatorNo, operLabel };
+        this.drillList = [...agg.values()].sort((a, b) =>
+            String(a.operName).localeCompare(String(b.operName), 'zh')
+            || String(a.operNo).localeCompare(String(b.operNo), 'zh'));
+        this.openDrillModal(`院前转住院明细（按操作员）：${range}${operLabel ? ' ' + operLabel : ''}`);
+    }
+
+    openDrillModal(title) {
+        this.drillPage = 1;
+        document.getElementById('drillModalTitle').textContent = title;
+        this.renderDrill();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('drillModal')).show();
+    }
+
+    drillColumns() {
+        return this.drillMode === 'total'
+            ? TABLE_COLUMNS.filter(c => c.key !== 'itemDate')
+            : TABLE_COLUMNS;
+    }
+
+    drillMergeKeys() {
+        return this.drillMode === 'total' ? ['operNo'] : MERGE_KEYS;
+    }
+
+    renderDrill() {
+        const all = this.drillList;
+        document.getElementById('drillEmpty').classList.toggle('d-none', all.length > 0);
+        const columns = this.drillColumns();
+        document.getElementById('drillTableHead').innerHTML =
+            '<tr>' + columns.map(c => `<th>${c.label}</th>`).join('') + '</tr>';
+        const pages = Math.max(1, Math.ceil(all.length / this.drillPageSize));
+        if (this.drillPage > pages) this.drillPage = pages;
+        const list = all.slice((this.drillPage - 1) * this.drillPageSize, this.drillPage * this.drillPageSize);
+        let html = this.buildRowsHtml(list, columns, this.drillMergeKeys(), false);
+        const totalRcpt = all.reduce((sum, row) => sum + (Number(row.rcptCnt) || 0), 0);
+        const totalPerson = all.reduce((sum, row) => sum + (Number(row.personCnt) || 0), 0);
+        html += `<tr class="table-secondary fw-bold sticky-total">` + columns.map(c =>
+            c.key === 'operNo' ? '<td>总计</td>'
+                : c.key === 'rcptCnt' ? `<td>${totalRcpt}</td>`
+                : c.key === 'personCnt' ? `<td>${totalPerson}</td>` : '<td></td>'
+        ).join('') + '</tr>';
+        document.getElementById('drillTableBody').innerHTML = html;
+        document.getElementById('drillPageInfo').textContent = `${this.drillPageSize}条/页 共${all.length}条`;
+        const pager = document.getElementById('drillPagination');
+        pager.innerHTML = '';
+        const mk = (label, page, disabled, active) => {
+            const li = document.createElement('li');
+            li.className = `page-item${disabled ? ' disabled' : ''}${active ? ' active' : ''}`;
+            li.innerHTML = `<a class="page-link" href="#">${label}</a>`;
+            if (!disabled && !active) {
+                li.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    this.drillPage = page;
+                    this.renderDrill();
+                });
+            }
+            return li;
+        };
+        pager.appendChild(mk('上一页', this.drillPage - 1, this.drillPage <= 1, false));
+        for (let p = 1; p <= pages; p++) {
+            pager.appendChild(mk(p, p, false, p === this.drillPage));
+        }
+        pager.appendChild(mk('下一页', this.drillPage + 1, this.drillPage >= pages, false));
     }
 
     // ==================== 操作员维护弹窗 ====================
@@ -460,15 +586,15 @@ class PreHospTransApp {
     // ==================== 导出 ====================
 
     /** 计算合并区间（SheetJS !merges 格式，行号含表头偏移 1） */
-    calcMerges(list) {
+    calcMerges(list, columns = TABLE_COLUMNS, mergeKeys = MERGE_KEYS) {
         const merges = [];
         let i = 0;
         while (i < list.length) {
             let j = i;
-            while (j + 1 < list.length && MERGE_KEYS.every(k => list[j + 1][k] === list[i][k])) j++;
+            while (j + 1 < list.length && mergeKeys.every(k => list[j + 1][k] === list[i][k])) j++;
             if (j > i) {
-                MERGE_KEYS.forEach(k => {
-                    const c = TABLE_COLUMNS.findIndex(col => col.key === k);
+                mergeKeys.forEach(k => {
+                    const c = columns.findIndex(col => col.key === k);
                     merges.push({ s: { r: i + 1, c }, e: { r: j + 1, c } });
                 });
             }
@@ -477,11 +603,11 @@ class PreHospTransApp {
         return merges;
     }
 
-    /** 导出 Excel：表头加粗+底色，全表细边框，日期列按界面样式合并 */
-    exportData(list, fileName) {
-        const headers = TABLE_COLUMNS.map(c => c.label);
-        const rows = list.map(row => TABLE_COLUMNS.map(c => row[c.key] != null ? row[c.key] : ''));
-        const merges = this.calcMerges(list);
+    /** 导出 Excel：表头加粗+底色，全表细边框，按界面样式合并单元格 */
+    exportData(list, fileName, columns = TABLE_COLUMNS, mergeKeys = MERGE_KEYS) {
+        const headers = columns.map(c => c.label);
+        const rows = list.map(row => columns.map(c => row[c.key] != null ? row[c.key] : ''));
+        const merges = this.calcMerges(list, columns, mergeKeys);
         merges.forEach(m => {
             for (let r = m.s.r; r <= m.e.r; r++) {
                 for (let c = m.s.c; c <= m.e.c; c++) {
@@ -527,6 +653,15 @@ class PreHospTransApp {
         const parts = [`${this.state.startDate}~${this.state.endDate}`, '院前转住院统计'];
         if (this.state.operatorNo) parts.push(`操作员-${this.state.operatorNo}`);
         this.exportData(this.state.allList, parts.join('_') + '.xlsx');
+    }
+
+    exportDrill() {
+        if (!this.drillContext) return;
+        const { range, operLabel } = this.drillContext;
+        const parts = [range, this.drillMode === 'total' ? '按操作员' : '单日明细'];
+        if (operLabel) parts.push(`操作员-${operLabel}`);
+        this.exportData(this.drillList || [], parts.join('_') + '_院前转住院明细.xlsx',
+            this.drillColumns(), this.drillMergeKeys());
     }
 
     renderPagination() {
