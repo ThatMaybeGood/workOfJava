@@ -1590,7 +1590,9 @@
     window.addEventListener("DOMContentLoaded", initColResizers);
 
     window.addEventListener("DOMContentLoaded", () => {
-        const dateStr = formatDate(new Date());
+        const defaultDate = new Date();
+        defaultDate.setDate(defaultDate.getDate() - 1);
+        const dateStr = formatDate(defaultDate);
         document.getElementById("reportDate").value = dateStr;
 
         document.querySelectorAll("#reportTypeGroup .btn-option").forEach(btn => {
