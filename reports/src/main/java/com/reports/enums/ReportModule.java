@@ -314,6 +314,15 @@ public enum ReportModule {
             )),
 
     /**
+     * 收据量明细
+     */
+    CASH_RECEIPT_DETAIL("收据量明细",
+            "com.reports.service.ReceiptDetailService",
+            Arrays.asList(
+                    new ReportMethod("queryStats", "查询统计")
+            )),
+
+    /**
      * 医保对账每日对比
      */
     MI_RECON("医保对账每日对比",

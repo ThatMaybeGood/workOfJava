@@ -238,6 +238,7 @@ class PersonCountApp {
             this.renderBody();
         } catch (error) {
             console.error('Load person count failed:', error);
+            if (error.businessError) GlobalErrorDialog.error(error.message, '提示');
             document.getElementById('tableTitle').textContent += '（加载失败，请强刷页面 Ctrl+F5）';
             this.state.allList = [];
             this.renderBody();
@@ -344,6 +345,7 @@ class PersonCountApp {
             this.renderDrill();
         } catch (error) {
             console.error('Drill failed:', error);
+            if (error.businessError) GlobalErrorDialog.error(error.message, '提示');
         }
     }
 
@@ -398,6 +400,7 @@ class PersonCountApp {
             this.renderDrill();
         } catch (error) {
             console.error('Drill total failed:', error);
+            if (error.businessError) GlobalErrorDialog.error(error.message, '提示');
         }
     }
 
@@ -451,9 +454,7 @@ class PersonCountApp {
             return li;
         };
         pager.appendChild(mk('上一页', this.drillPage - 1, this.drillPage <= 1, false));
-        for (let p = 1; p <= pages; p++) {
-            pager.appendChild(mk(p, p, false, p === this.drillPage));
-        }
+        appendPageWindow(pager, this.drillPage, pages, (p) => mk(p, p, false, p === this.drillPage));
         pager.appendChild(mk('下一页', this.drillPage + 1, this.drillPage >= pages, false));
     }
 
@@ -566,9 +567,7 @@ class PersonCountApp {
             return li;
         };
         pager.appendChild(mk('上一页', this.state.page - 1, this.state.page <= 1, false));
-        for (let p = 1; p <= pages; p++) {
-            pager.appendChild(mk(p, p, false, p === this.state.page));
-        }
+        appendPageWindow(pager, this.state.page, pages, (p) => mk(p, p, false, p === this.state.page));
         pager.appendChild(mk('下一页', this.state.page + 1, this.state.page >= pages, false));
     }
 
@@ -578,6 +577,29 @@ class PersonCountApp {
         const d = String(date.getDate()).padStart(2, '0');
         return sep === '/' ? `${y}/${m}/${d}` : `${y}-${m}-${d}`;
     }
+}
+
+function appendPageWindow(pager, current, pages, makeBtn) {
+    let items;
+    if (pages <= 7) {
+        items = Array.from({ length: pages }, (_, i) => i + 1);
+    } else if (current <= 4) {
+        items = [1, 2, 3, 4, 5, '...', pages];
+    } else if (current >= pages - 3) {
+        items = [1, '...', pages - 4, pages - 3, pages - 2, pages - 1, pages];
+    } else {
+        items = [1, '...', current - 1, current, current + 1, '...', pages];
+    }
+    items.forEach(p => {
+        if (p === '...') {
+            const li = document.createElement('li');
+            li.className = 'page-item disabled';
+            li.innerHTML = '<span class="page-link">…</span>';
+            pager.appendChild(li);
+        } else {
+            pager.appendChild(makeBtn(p));
+        }
+    });
 }
 
 const personCountApp = new PersonCountApp();

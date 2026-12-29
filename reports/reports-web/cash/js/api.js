@@ -165,6 +165,11 @@ const ReportAPI = {
         return apiRequest('reports.cash.pre-hosp-oper', 'endpoint', params);
     },
 
+    /** 收据量明细 */
+    getReceiptDetail(params) {
+        return apiRequest('reports.cash.receipt-detail', 'endpoint', params);
+    },
+
     /**
      * 医保对账每日对比(action: compare/records/updateType)
      * method: reports.cash.mi-recon

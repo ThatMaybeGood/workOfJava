@@ -825,6 +825,46 @@ const MockService = {
         });
     },
 
+    /** 收据量明细Mock */
+    getReceiptDetailData(params = {}) {
+        return new Promise((resolve) => {
+            setTimeout(() => {
+                const dates = genDischCntDates(params.startDate, params.endDate, params.timeDimension || 'day');
+                const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+                const operators = [
+                    { operNo: 'S011', operName: '张收费(S011)' },
+                    { operNo: 'S012', operName: '李收费(S012)' }
+                ].filter(o => !params.operatorNo || o.operNo === params.operatorNo);
+                const list = [];
+                dates.forEach(itemDate => {
+                    operators.forEach(op => {
+                        const regCnt = rand(20, 100);
+                        const validRegCnt = rand(10, regCnt);
+                        const rcptCnt = rand(50, 120);
+                        const refundCnt = rand(0, 8);
+                        const subtotal = regCnt + rcptCnt - validRegCnt;
+                        list.push({
+                            itemDate, operNo: op.operNo, operName: op.operName,
+                            regCnt, rcptCnt, validRegCnt, subtotal, refundCnt,
+                            selfPrintCnt: 0, total: subtotal + refundCnt
+                        });
+                    });
+                });
+                resolve({
+                    code: 200,
+                    data: {
+                        list,
+                        total: list.length,
+                        operators: [
+                            { operNo: 'S011', operName: '张收费(S011)' },
+                            { operNo: 'S012', operName: '李收费(S012)' }
+                        ]
+                    }
+                });
+            }, 200);
+        });
+    },
+
     /**
      * 院前操作员维护（query返回列表, 其余动作返回affected）
      */

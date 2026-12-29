@@ -62,22 +62,58 @@ public class GatewayServiceImpl implements GatewayService {
             return;
         }
         Map<?, ?> map = (Map<?, ?>) body;
-        checkSpan(map.get("startDate"), map.get("endDate"));
-        checkSpan(map.get("lastStartDate"), map.get("lastEndDate"));
+        boolean dayGrain = "day".equals(map.get("timeDimension")) || "day".equals(map.get("dimension"))
+                || isTimeTypeDay(map.get("timeType"));
+        checkSpan(map.get("startDate"), map.get("endDate"), dayGrain);
+        checkSpan(map.get("lastStartDate"), map.get("lastEndDate"), dayGrain);
     }
 
-    private void checkSpan(Object startObj, Object endObj) {
-        if (!(startObj instanceof String) || !(endObj instanceof String)) {
+    private boolean isTimeTypeDay(Object timeType) {
+        if (timeType instanceof Number) {
+            return ((Number) timeType).intValue() == 2;
+        }
+        return "2".equals(timeType);
+    }
+
+    private void checkSpan(Object startObj, Object endObj, boolean dayGrain) {
+        LocalDate start = parseDate(startObj);
+        LocalDate end = parseDate(endObj);
+        if (start == null || end == null) {
             return;
         }
+        long days = ChronoUnit.DAYS.between(start, end);
+        if (days < 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "开始日期不能大于结束日期");
+        }
+        if (dayGrain && days > 31) {
+            throw new BusinessException(ResultCode.PARAM_ERROR,
+                    String.format("按天查询不能超过1个月（当前：%s 至 %s）", startObj, endObj));
+        }
+        if (days > 370) {
+            throw new BusinessException(ResultCode.PARAM_ERROR,
+                    String.format("查询时间跨度不能超过一年（当前：%s 至 %s）", startObj, endObj));
+        }
+    }
+
+    private LocalDate parseDate(Object obj) {
+        if (obj instanceof java.util.Date) {
+            return new java.sql.Date(((java.util.Date) obj).getTime()).toLocalDate();
+        }
+        if (!(obj instanceof String)) {
+            return null;
+        }
+        String s = ((String) obj).trim().replace('/', '-');
+        if (s.isEmpty()) {
+            return null;
+        }
         try {
-            LocalDate start = LocalDate.parse(((String) startObj).trim());
-            LocalDate end = LocalDate.parse(((String) endObj).trim());
-            if (ChronoUnit.DAYS.between(start, end) > 370) {
-                throw new BusinessException(ResultCode.PARAM_ERROR, "查询时间跨度不能超过一年，请缩小日期范围");
+            if (s.length() == 7) {
+                return java.time.YearMonth.parse(s).atDay(1);
             }
+            return LocalDate.parse(s.length() > 10 ? s.substring(0, 10) : s);
         } catch (DateTimeParseException e) {
             // 格式不对交给后续参数校验报错
+            return null;
         }
     }
 

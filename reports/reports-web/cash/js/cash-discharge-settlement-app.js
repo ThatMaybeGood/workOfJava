@@ -380,8 +380,8 @@ class DischargeSettlementController {
             }
             this.renderDrillPie(data, isChannel);
         } catch (error) {
-            // 全局错误弹窗已提示，这里仅兜底关闭图表loading
             this.drillChart.hideLoading();
+            if (error.businessError) GlobalErrorDialog.error(error.message, '提示');
             console.error('Load drill detail failed:', error);
         }
     }

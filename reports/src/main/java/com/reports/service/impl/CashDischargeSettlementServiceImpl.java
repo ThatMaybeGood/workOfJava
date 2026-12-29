@@ -4,6 +4,8 @@ import com.reports.config.ReportDataConfig;
 import com.reports.dto.common.PageResult;
 import com.reports.dto.request.CashDischargeSettlementRequest;
 import com.reports.dto.response.cash.discharge.settlement.*;
+import com.reports.enums.ResultCode;
+import com.reports.exception.BusinessException;
 import com.reports.service.CashDischargeSettlementService;
 import com.reports.mapper.DischSettleMapper;
 import com.reports.util.SeqUtil;
@@ -77,8 +79,8 @@ public class CashDischargeSettlementServiceImpl implements CashDischargeSettleme
             }
             return dischSettleMapper.queryPayDetail(sqlDay(start), sqlDay(end), request.getItemName());
         } catch (Exception e) {
-            log.warn("查询出院结算钻取明细失败", e);
-            return new ArrayList<>();
+            log.error("查询出院结算钻取明细失败", e);
+            throw new BusinessException(ResultCode.SYSTEM_ERROR, "出院结算钻取明细查询失败，请稍后重试");
         }
     }
 

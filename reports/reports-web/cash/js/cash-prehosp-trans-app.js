@@ -255,6 +255,7 @@ class PreHospTransApp {
             this.renderBody();
         } catch (error) {
             console.error('Load pre hosp trans failed:', error);
+            if (error.businessError) GlobalErrorDialog.error(error.message, '提示');
             document.getElementById('tableTitle').textContent = '院前转住院统计（加载失败，请强刷页面 Ctrl+F5）';
             this.state.allList = [];
             this.renderBody();
@@ -411,9 +412,7 @@ class PreHospTransApp {
             return li;
         };
         pager.appendChild(mk('上一页', this.drillPage - 1, this.drillPage <= 1, false));
-        for (let p = 1; p <= pages; p++) {
-            pager.appendChild(mk(p, p, false, p === this.drillPage));
-        }
+        appendPreHospPageWindow(pager, this.drillPage, pages, (p) => mk(p, p, false, p === this.drillPage));
         pager.appendChild(mk('下一页', this.drillPage + 1, this.drillPage >= pages, false));
     }
 
@@ -502,9 +501,7 @@ class PreHospTransApp {
             return li;
         };
         pager.appendChild(mk('上一页', this.maintPage - 1, this.maintPage <= 1, false));
-        for (let p = 1; p <= pages; p++) {
-            pager.appendChild(mk(p, p, false, p === this.maintPage));
-        }
+        appendPreHospPageWindow(pager, this.maintPage, pages, (p) => mk(p, p, false, p === this.maintPage));
         pager.appendChild(mk('下一页', this.maintPage + 1, this.maintPage >= pages, false));
         if (this.addingNew) {
             document.getElementById('newDbuser').addEventListener('keydown', (e) => {
@@ -668,7 +665,7 @@ class PreHospTransApp {
         const total = this.state.allList.length;
         const pages = Math.max(1, Math.ceil(total / this.state.pageSize));
         if (this.state.page > pages) this.state.page = pages;
-        document.getElementById('pageInfo').textContent = `${this.state.pageSize}条/页 共${total}条`;
+        document.getElementById('pageInfo').textContent = `${this.state.pageSize}条/页 共${total}条 共${pages}页`;
         const pager = document.getElementById('pagination');
         pager.innerHTML = '';
         const mk = (label, page, disabled, active) => {
@@ -685,9 +682,26 @@ class PreHospTransApp {
             return li;
         };
         pager.appendChild(mk('上一页', this.state.page - 1, this.state.page <= 1, false));
-        for (let p = 1; p <= pages; p++) {
-            pager.appendChild(mk(p, p, false, p === this.state.page));
+        let items;
+        if (pages <= 7) {
+            items = Array.from({ length: pages }, (_, i) => i + 1);
+        } else if (this.state.page <= 4) {
+            items = [1, 2, 3, 4, 5, '...', pages];
+        } else if (this.state.page >= pages - 3) {
+            items = [1, '...', pages - 4, pages - 3, pages - 2, pages - 1, pages];
+        } else {
+            items = [1, '...', this.state.page - 1, this.state.page, this.state.page + 1, '...', pages];
         }
+        items.forEach(p => {
+            if (p === '...') {
+                const li = document.createElement('li');
+                li.className = 'page-item disabled';
+                li.innerHTML = '<span class="page-link">…</span>';
+                pager.appendChild(li);
+            } else {
+                pager.appendChild(mk(p, p, false, p === this.state.page));
+            }
+        });
         pager.appendChild(mk('下一页', this.state.page + 1, this.state.page >= pages, false));
     }
 
@@ -700,3 +714,26 @@ class PreHospTransApp {
 }
 
 const preHospTransApp = new PreHospTransApp();
+
+function appendPreHospPageWindow(pager, current, pages, makeBtn) {
+    let items;
+    if (pages <= 7) {
+        items = Array.from({ length: pages }, (_, i) => i + 1);
+    } else if (current <= 4) {
+        items = [1, 2, 3, 4, 5, '...', pages];
+    } else if (current >= pages - 3) {
+        items = [1, '...', pages - 4, pages - 3, pages - 2, pages - 1, pages];
+    } else {
+        items = [1, '...', current - 1, current, current + 1, '...', pages];
+    }
+    items.forEach(p => {
+        if (p === '...') {
+            const li = document.createElement('li');
+            li.className = 'page-item disabled';
+            li.innerHTML = '<span class="page-link">…</span>';
+            pager.appendChild(li);
+        } else {
+            pager.appendChild(makeBtn(p));
+        }
+    });
+}

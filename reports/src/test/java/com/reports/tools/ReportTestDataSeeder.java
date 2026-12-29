@@ -1,0 +1,1245 @@
+package com.reports.tools;
+
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.PrintStream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+
+/**
+ * 报表库测试数据生成器。
+ *
+ * <p>为 {@link ReportDbInitializer} 建好的 56 张报表表灌入一套<b>自洽</b>的测试数据：
+ * <ul>
+ *   <li>日期覆盖「今天往前 90 天」的连续区间，保证按日/按月的报表都能查出数据；</li>
+ *   <li>科室统一取自 TR_DEPT_DICT 的 12 个科室，所有明细表都用同一套 dept_code，
+ *       JOIN TR_DEPT_DICT 的报表不会出现空行；</li>
+ *   <li>财务表（19 号文件）保持外键一致：收据号 / 结账号互相引用，能通过 mapper 的 JOIN；</li>
+ *   <li>随机数使用固定种子，重复执行结果一致，便于对比排查。</li>
+ * </ul>
+ *
+ * <p>重复执行会先 DELETE 各表再写入，因此可以直接反复跑。
+ */
+public final class ReportTestDataSeeder {
+
+    // ------------------------------------------------------------------
+    // 参考数据
+    // ------------------------------------------------------------------
+
+    /**
+     * 科室字典：{dept_code, dept_name, 内外科标志}。
+     * 第 3 位是 internal_or_sergery（0内科/1外科），要和科室名称对得上 ——
+     * DeptDictMapper 在 deptType=0 时会过滤 internal_or_sergery = 0，
+     * 若把「神经内科」标成外科，那个科室就不会出现在下拉里。
+     */
+    private static final String[][] DEPTS = {
+            {"D001", "内科", "0"},
+            {"D002", "外科", "1"},
+            {"D003", "儿科", "0"},
+            {"D004", "妇产科", "1"},
+            {"D005", "骨科", "1"},
+            {"D006", "皮肤科", "0"},
+            {"D007", "眼科", "1"},
+            {"D008", "口腔科", "1"},
+            {"D009", "神经内科", "0"},
+            {"D010", "心血管内科", "0"},
+            {"D011", "消化内科", "0"},
+            {"D012", "呼吸内科", "0"},
+    };
+
+    /** 医生姓名池，按科室轮流分配。 */
+    private static final String[] DOCTORS = {
+            "王建国", "李秀英", "张伟", "刘芳", "陈静", "杨帆",
+            "赵敏", "黄磊", "周涛", "吴倩", "徐斌", "孙丽",
+            "马晓东", "朱红", "胡强", "郭磊", "何静", "高鹏",
+    };
+
+    private static final String[] TITLES = {"主任医师", "副主任医师", "主治医师", "住院医师"};
+
+    private static final String[] AGE_GROUPS = {
+            "0-14", "15-19", "20-29", "30-39", "40-49", "50-59", "60-69", "70-79", "80-89", "90+"
+    };
+
+    /** 患者类型：页面实际传的是缩写 inp/outp。 */
+    private static final String[] PATIENT_TYPES = {"outp", "inp"};
+
+    /**
+     * 收费员结账页图表的两张图（用 TR_CASH_SETTLE_CHT.chart_title 区分，
+     * 表里没有 chart_type 列）。名字必须和前端 mock 里的 title 一致。
+     */
+    private static final String[] CASHIER_CHART_TITLES = {"收费员业务工作量分析", "来源方式工作量分析"};
+
+    /** 治疗项目（TR_TREAT_STAT_ITEM.item_name），项目名取自前端 mock 的 TOP10 列表。 */
+    private static final String[] TREAT_ITEMS = {
+            "推拿按摩", "针灸治疗", "拔罐疗法", "艾灸治疗", "刮痧治疗",
+            "中药熏蒸", "穴位贴敷", "经络检测", "电针治疗", "耳穴压豆",
+            "中药封包", "康复训练"};
+
+    private static final String[] INSURANCE = {"城镇职工医保", "城乡居民医保", "自费", "商业保险"};
+
+    private static final String[] IDENTITY = {"普通患者", "离退休", "低保"};
+
+    private static final String[] REG_SOURCE = {"窗口", "自助机", "微信公众号", "APP"};
+
+    private static final String[] ARC_SOURCE = {"现场建档", "线上建档", "批量导入"};
+
+    /** 时段标签与前端 mock / 图表表头保持一致（用 ~ 分隔，含午间时段）。 */
+    private static final String[] TIME_SLOTS = {
+            "08:00~09:00", "09:00~10:00", "10:00~11:00", "11:00~12:00", "12:00~13:00",
+            "13:00~14:00", "14:00~15:00", "15:00~16:00", "16:00~17:00"
+    };
+
+    private static final String[] LAB_ITEMS = {
+            "血常规", "尿常规", "生化全套", "肝功能", "肾功能", "血糖", "凝血四项", "心肌酶"
+    };
+
+    private static final String[] MEDTECH_DEPTS = {
+            "放射科", "超声科", "心电图室", "内镜中心", "核医学科", "病理科", "检验科", "功能检查室"
+    };
+
+    /** 人工窗口的业务类型，对应 TR_WIN_STAT_TM.business_type。 */
+    private static final String[] WINDOW_BIZ_TYPES = {"挂号", "收费", "退费"};
+
+    /**
+     * 收费员结账页「按收费员统计」页签的列名。
+     * 页面把收费员名写死在 JS 里（收费员1..收费员8），数据里就得用同样的名字，
+     * 否则表格每列都取不到值显示成 '-'
+     */
+    private static final String[] CASHIER_NAMES = {
+            "收费员1", "收费员2", "收费员3", "收费员4",
+            "收费员5", "收费员6", "收费员7", "收费员8"};
+
+    /**
+     * 收费员结账页「按来源方式统计」页签的列名（对应 TR_CASH_SETTLE_DTL.item_type）。
+     * 「有效挂号量」不在那个页签的固定列里，但「工作量报表」页签要用，所以一起造。
+     */
+    private static final String[] CASHIER_ITEM_TYPES = {
+            "预约挂号量", "预约取号量", "当日挂号量", "有效挂号量", "退号量", "门诊收费量",
+            "门诊退费量", "收预交金量", "退院量", "出院结算量"};
+
+    /** 住院预交金流水表的支付方式（tr_inpat_prepay_rcpt.pay_way）。 */
+    private static final String[] INPAT_PAY_TYPES = {"微信", "支付宝", "银行卡", "现金"};
+
+    private static final String[] MONEY_TYPES = {
+            "现金", "银行卡", "微信", "支付宝", "医保统筹", "自助POS", "信用卡", "支票"
+    };
+
+    /**
+     * 统计区间天数：今天往前 540 天（含今天），约 18 个月。
+     *
+     * <p>为什么要这么长：
+     * <ul>
+     *   <li>门诊财务页默认区间是 2026-04（写死的），同比要查 2025-04，
+     *       区间不够长的话同比字段全是空；</li>
+     *   <li>互医质控等按月查询的页面有月份下拉，需要一年以上的月份数据。</li>
+     * </ul>
+     */
+    private static final int DAYS = 540;
+
+    private static LocalDate startDate;
+    private static LocalDate endDate;
+    private static Random rnd;
+    private static PrintStream out;
+
+    // ------------------------------------------------------------------
+    // 入口
+    // ------------------------------------------------------------------
+
+    public static void seed(Connection conn) throws SQLException {
+        try {
+            out = new PrintStream(new FileOutputStream(FileDescriptor.out), true, "UTF-8");
+        } catch (Exception e) {
+            out = System.out;
+        }
+
+        endDate = LocalDate.now();
+        startDate = endDate.minusDays(DAYS - 1L);
+        rnd = new Random(20260912L);
+
+        out.println("  统计区间: " + startDate + " ~ " + endDate + " (" + DAYS + " 天)");
+
+        // 先清空，保证可重复执行
+        clearAll(conn);
+
+        seedDicts(conn);
+        seedOutpatientOperation(conn);
+        seedOutpatientAlert(conn);
+        seedInternetHospital(conn);
+        seedLabStats(conn);
+        seedMedTech(conn);
+        seedPatientPortrait(conn);
+        seedQualityControl(conn);
+        seedRevenue(conn);
+        seedRoomUsage(conn);
+        seedServiceQuality(conn);
+        seedSpecialtyTreatment(conn);
+        seedWindowStats(conn);
+        seedCashSettle(conn);
+        seedDischSettle(conn);
+        seedTreatmentStats(conn);
+        seedInpatPrepay(conn);
+        seedOutpatientFinance(conn);
+        seedDailyWideTable(conn);
+
+        conn.commit();
+    }
+
+    /**
+     * 逐表计数，确认 56 张表都有数据。
+     */
+    public static void verify(Connection conn) throws SQLException {
+        String[] tables = {
+                "TR_DEPT_DICT", "TR_OUTP_OP", "TR_OUTP_ALT_OV",
+                "TR_INET_HOSP_OV", "TR_INET_HOSP_OP", "TR_INET_HOSP_BIZ",
+                "TR_INET_HOSP_DEPT_RNK", "TR_INET_HOSP_DOC_RNK", "TR_INET_HOSP_GRW",
+                "TR_LABSTAT_OV", "TR_LABSTAT_RNK", "TR_LABSTAT_TM",
+                "TR_MEDTECH_OV", "TR_MEDTECH_DTL",
+                "TR_PAT_PORTRAIT_AGE", "TR_PAT_PORTRAIT_INSUR", "TR_PAT_PORTRAIT_IDTY",
+                "TR_PAT_PORTRAIT_REG", "TR_PAT_PORTRAIT_ARC",
+                "TR_QC_DTL", "TR_REV_OV",
+                "TR_ROOM_USE_OV", "TR_ROOM_USE_DTL",
+                "TR_SVC_QUALITY_CMPL", "TR_SVC_QUALITY_PRZ",
+                "TR_COMMON_DICT", "TR_STAFF_DICT", "TR_SPEC_TREAT_OV",
+                "TR_WIN_STAT_OV", "TR_WIN_STAT_AGE", "TR_WIN_STAT_TM", "TR_WIN_STAT_SRC",
+                "TR_CASH_SETTLE_OV", "TR_CASH_SETTLE_DTL", "TR_CASH_SETTLE_CHT",
+                "TR_DISCH_SETTLE_VISIT", "TR_SETTLE_MASTER", "TR_SETTLE_PAYMENTS",
+                "TR_TREAT_STAT_OV", "TR_TREAT_STAT_DTL", "TR_TREAT_STAT_TREND",
+                "TR_INPAT_PREPAY_RCPT",
+                "TR_OUTP_FIN_CLINIC_MASTER", "TR_OUTP_FIN_RCPT_ACCT", "TR_OUTP_FIN_ACCT_MASTER",
+                "TR_OUTP_FIN_PAYMENTS_MONEY", "TR_OUTP_FIN_MOP_QUEUE", "TR_OUTP_FIN_ACCT_MONEY",
+                "TR_TREAT_STAT_ITEM",
+                "TR_OUTPATIENT_STATS_DAY_RESULT",
+        };
+        int empty = 0;
+        int total = 0;
+        for (String t : tables) {
+            int n = count(conn, t);
+            total += n;
+            if (n == 0) {
+                empty++;
+                out.println(String.format("  [空表] %s", t));
+            }
+        }
+        out.println(String.format("  %d 张表合计 %d 行；空表 %d 张", Integer.valueOf(tables.length),
+                Integer.valueOf(total), Integer.valueOf(empty)));
+    }
+
+    private static int count(Connection conn, String table) throws SQLException {
+        Statement s = null;
+        ResultSet r = null;
+        try {
+            s = conn.createStatement();
+            r = s.executeQuery("SELECT COUNT(*) FROM " + table);
+            r.next();
+            return r.getInt(1);
+        } finally {
+            close(r, s);
+        }
+    }
+
+    /** 清空所有报表表（TR_ 前缀 + 宽表），不碰库里原有的其它表。 */
+    private static void clearAll(Connection conn) throws SQLException {
+        String sql = "SELECT table_name FROM user_tables WHERE table_name LIKE 'TR!_%' ESCAPE '!'";
+        List<String> names = new ArrayList<String>();
+        Statement s = null;
+        ResultSet r = null;
+        try {
+            s = conn.createStatement();
+            r = s.executeQuery(sql);
+            while (r.next()) {
+                names.add(r.getString(1));
+            }
+        } finally {
+            close(r, s);
+        }
+        for (String n : names) {
+            // 有外键时用 DELETE；本套表无外键，DELETE 更安全（不影响序列）
+            try (Statement d = conn.createStatement()) {
+                d.executeUpdate("DELETE FROM " + n);
+            } catch (SQLException e) {
+                out.println("  [WARN] 清空 " + n + " 失败: " + e.getMessage());
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 各报表
+    // ------------------------------------------------------------------
+
+    private static void seedDicts(Connection conn) throws SQLException {
+        int no = 0;
+        List<Object[]> deptRows = new ArrayList<Object[]>();
+        for (String[] d : DEPTS) {
+            no++;
+            // clinic_attr / outp_or_inp / internal_or_sergery 都是 NUMBER, 对应实体的 Integer 字段
+            // (clinic_attr: 0临床 1辅诊 2护理单元 3机关 9其他; outp_or_inp: 0门诊 1住院 2门诊住院;
+            //  internal_or_sergery: 0内科 1外科)
+            deptRows.add(new Object[]{
+                    Integer.valueOf(no * 10), d[0], d[1], d[1] + "门诊",
+                    Integer.valueOf(0), Integer.valueOf(0), Integer.valueOf(d[2]),
+                    "S" + d[0], "T" + (no % 3 + 1), "门诊单元" + ((no - 1) / 4 + 1)
+            });
+        }
+        batch(conn, "INSERT INTO TR_DEPT_DICT (serial_no, dept_code, dept_name, dept_alias, clinic_attr,"
+                        + " outp_or_inp, internal_or_sergery, input_code, type_code, group_unit_name)"
+                        + " VALUES (?,?,?,?,?,?,?,?,?,?)", deptRows);
+
+        String[] positions = {"医生", "护士", "收费员", "药师", "技师", "导医"};
+        String[] complaintCategories = {"服务态度", "候诊时间", "医疗质量", "收费问题", "环境设施", "沟通问题"};
+        String[] complaintResults = {"已处理", "处理中", "待处理", "已回访"};
+        String[] praiseMethods = {"锦旗", "感谢信", "口头表扬", "电话表扬", "留言表扬"};
+        String[] yesNo = {"是", "否"};
+
+        List<Object[]> dictRows = new ArrayList<Object[]>();
+        addDict(dictRows, "position", positions);
+        addDict(dictRows, "complaintCategory", complaintCategories);
+        addDict(dictRows, "complaintResult", complaintResults);
+        addDict(dictRows, "praiseMethod", praiseMethods);
+        addDict(dictRows, "feedback", yesNo);
+        batch(conn, "INSERT INTO TR_COMMON_DICT (id, dict_type, dict_code, dict_name, sort_no, status)"
+                + " VALUES (seq_tr_reports.NEXTVAL,?,?,?,?,1)", dictRows);
+
+        List<Object[]> staffRows = new ArrayList<Object[]>();
+        for (int i = 0; i < 24; i++) {
+            String[] dept = DEPTS[i % DEPTS.length];
+            staffRows.add(new Object[]{
+                    "S" + String.format("%04d", Integer.valueOf(1001 + i)),
+                    DOCTORS[i % DOCTORS.length],
+                    dept[0], dept[1],
+                    positions[i % positions.length],
+                    Integer.valueOf(1)
+            });
+        }
+        batch(conn, "INSERT INTO TR_STAFF_DICT (id, staff_code, staff_name, dept_code, dept_name, position, status)"
+                + " VALUES (seq_tr_reports.NEXTVAL,?,?,?,?,?,?)", staffRows);
+
+        out.println("  [字典] TR_DEPT_DICT=" + DEPTS.length + ", TR_COMMON_DICT=" + dictRows.size()
+                + ", TR_STAFF_DICT=" + staffRows.size());
+    }
+
+    private static void addDict(List<Object[]> rows, String type, String[] values) {
+        for (int i = 0; i < values.length; i++) {
+            rows.add(new Object[]{type, type + "_" + (i + 1), values[i], Integer.valueOf((i + 1) * 10)});
+        }
+    }
+
+    private static void seedOutpatientOperation(Connection conn) throws SQLException {
+        String[] categories = {"名医专家", "特需专家", "知名专家", "专家A类", "专家B类", "普通门诊"};
+        List<Object[]> op = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            for (int i = 0; i < DEPTS.length; i++) {
+                String code = DEPTS[i][0];
+                int selfPayTotal = rnd(200, 800);
+                int selfSettleCount = (int) (selfPayTotal * 0.6);
+                for (int c = 0; c < categories.length; c++) {
+                    String category = categories[c];
+                    int total = rnd(30, 150);
+                    int returnVisits = rnd(0, 10);
+                    int appointCount = (int) (total * 0.6);
+                    int noWindowCount = rnd(20, 80);
+                    String doctorNo = "D" + String.format("%03d", i * 6 + c + 1);
+                    String scheduleId = code + "|" + day + "|上午";
+
+                    op.add(new Object[]{
+                            day, code, Integer.valueOf(total), Integer.valueOf(returnVisits),
+                            Integer.valueOf(appointCount), Integer.valueOf(noWindowCount),
+                            Integer.valueOf(selfPayTotal), Integer.valueOf(selfSettleCount),
+                            scheduleId, doctorNo,
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(rnd(1, 3)), Integer.valueOf(4),
+                            Integer.valueOf(1), Integer.valueOf(0), Integer.valueOf(0),
+                            Integer.valueOf(0), Integer.valueOf(0), Integer.valueOf(0),
+                            category
+                    });
+                }
+            }
+        }
+        batch(conn, "INSERT INTO TR_OUTP_OP (stat_date, dept_code, total_visits, return_visits,"
+                + " appoint_count, no_window_count, self_pay_total, self_settle_count, schedule_id, clinic_name,"
+                + " unit_famous_effective, unit_famous_total, unit_special_effective, unit_special_total,"
+                + " unit_known_effective, unit_known_total, unit_a_effective, unit_a_total,"
+                + " unit_b_effective, unit_b_total, unit_ordinary_effective, unit_ordinary_total,"
+                + " famous_expert, special_expert, known_expert, expert_a, expert_b, ordinary, category_mark)"
+                + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", op);
+
+        out.println("  [门诊运行] TR_OUTP_OP=" + op.size());
+    }
+
+    private static void seedOutpatientAlert(Connection conn) throws SQLException {
+        List<Object[]> rows = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            for (int i = 0; i < DEPTS.length; i++) {
+                String period = (i % 2 == 0) ? "上午" : "下午";
+                for (int k = 0; k < 2; k++) {
+                    String doctor = DOCTORS[(i + k * 6) % DOCTORS.length];
+                    rows.add(new Object[]{
+                            day, DEPTS[i][0], DEPTS[i][1], doctor, period,
+                            String.format("%02d:%02d", Integer.valueOf(rnd(11, 18)), Integer.valueOf(rnd(0, 59))),
+                            Integer.valueOf(rnd(0, 5)), Integer.valueOf(rnd(0, 4)), Integer.valueOf(rnd(0, 3))
+                    });
+                }
+            }
+        }
+        batch(conn, "INSERT INTO TR_OUTP_ALT_OV (stat_date, dept_code, dept_name, doctor_name,"
+                + " clinic_period, his_logout_time, remain_alert, appointment_alert, early_leave)"
+                + " VALUES (?,?,?,?,?,?,?,?,?)", rows);
+        out.println("  [门诊预警] TR_OUTP_ALT_OV=" + rows.size());
+    }
+
+    private static void seedInternetHospital(Connection conn) throws SQLException {
+        // 最近 13 个自然月（页面上的月份下拉默认是 2025-12，窗口要盖得住）
+        String[] months = new String[13];
+        LocalDate m = endDate.withDayOfMonth(1);
+        for (int i = 12; i >= 0; i--) {
+            months[12 - i] = m.minusMonths(i).toString().substring(0, 7);
+        }
+
+        String[] items = {"门诊量", "接诊量", "处方量", "病历量", "审方量", "执行量", "退号量"};
+
+        List<Object[]> ov = new ArrayList<Object[]>();
+        List<Object[]> op = new ArrayList<Object[]>();
+        List<Object[]> biz = new ArrayList<Object[]>();
+        List<Object[]> deptRnk = new ArrayList<Object[]>();
+        List<Object[]> docRnk = new ArrayList<Object[]>();
+        List<Object[]> grw = new ArrayList<Object[]>();
+
+        for (String mo : months) {
+            int volume = rnd(3000, 9000);
+            ov.add(new Object[]{
+                    mo + "-01", Integer.valueOf(volume),
+                    num(30, 70), DEN, num(85, 99), DEN, num(70, 95), DEN,
+                    num(80, 99), DEN, num(60, 95), DEN, num(75, 98), DEN
+            });
+            for (String item : items) {
+                int cur = rnd(500, 5000);
+                int last = cur + rnd(-500, 500);
+                op.add(new Object[]{mo, item, Integer.valueOf(cur), Integer.valueOf(Math.max(0, last)),
+                        growth(cur, last)});
+            }
+            String[] bizCats = {"图文问诊", "视频问诊", "电话问诊", "复诊续方", "药品配送"};
+            for (String c : bizCats) {
+                int cur = rnd(100, 2000);
+                int last = cur + rnd(-200, 200);
+                biz.add(new Object[]{mo, c, Integer.valueOf(cur), Integer.valueOf(Math.max(0, last))});
+            }
+            for (int i = 0; i < DEPTS.length; i++) {
+                int cur = rnd(100, 1200);
+                int last = cur + rnd(-150, 150);
+                deptRnk.add(new Object[]{mo, Integer.valueOf(i + 1), DEPTS[i][1],
+                        Integer.valueOf(cur), Integer.valueOf(Math.max(0, last)), growth(cur, last)});
+                docRnk.add(new Object[]{mo, Integer.valueOf(i + 1), DOCTORS[i % DOCTORS.length],
+                        DEPTS[i][1], TITLES[i % TITLES.length], Integer.valueOf(rnd(50, 400))});
+                // grw 按 mapper 用途是「平均候诊时长(科室TOP20)」
+                grw.add(new Object[]{mo, DEPTS[i][1], Integer.valueOf(rnd(8, 45))});
+            }
+        }
+        batch(conn, "INSERT INTO TR_INET_HOSP_OV (stat_date, outpatient_volume,"
+                + " doctor_ratio_num, doctor_ratio_den,"
+                + " reception_rate_num, reception_rate_den,"
+                + " prescription_rate_num, prescription_rate_den,"
+                + " record_rate_num, record_rate_den,"
+                + " review_rate_num, review_rate_den,"
+                + " execution_rate_num, execution_rate_den)"
+                + " VALUES (TO_DATE(?, 'yyyy-mm-dd'),?,?,?,?,?,?,?,?,?,?,?,?,?)", ov);
+        batch(conn, "INSERT INTO TR_INET_HOSP_OP (stat_month, item_name, current_value, last_value, growth_rate)"
+                + " VALUES (?,?,?,?,?)", op);
+        batch(conn, "INSERT INTO TR_INET_HOSP_BIZ (stat_month, category, current_value, last_value)"
+                + " VALUES (?,?,?,?)", biz);
+        batch(conn, "INSERT INTO TR_INET_HOSP_DEPT_RNK (stat_month, rank_num, dept_name, current_month,"
+                + " last_month, growth_rate) VALUES (?,?,?,?,?,?)", deptRnk);
+        batch(conn, "INSERT INTO TR_INET_HOSP_DOC_RNK (stat_month, rank_num, doctor_name, dept_name,"
+                + " title, current_month) VALUES (?,?,?,?,?,?)", docRnk);
+        batch(conn, "INSERT INTO TR_INET_HOSP_GRW (stat_month, category, data_value)"
+                + " VALUES (?,?,?)", grw);
+
+        out.println("  [互医质控] OV=" + ov.size() + " OP=" + op.size() + " BIZ=" + biz.size()
+                + " DEPT_RNK=" + deptRnk.size() + " DOC_RNK=" + docRnk.size() + " GRW=" + grw.size());
+    }
+
+    private static void seedLabStats(Connection conn) throws SQLException {
+        List<Object[]> ov = new ArrayList<Object[]>();
+        List<Object[]> rnk = new ArrayList<Object[]>();
+        List<Object[]> tm = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            ov.add(new Object[]{day, Integer.valueOf(rnd(200, 800)), rate(70, 98), rate(65, 95)});
+            for (int i = 0; i < LAB_ITEMS.length; i++) {
+                rnk.add(new Object[]{day, (i % 2 == 0) ? "BLOOD" : "LAB", Integer.valueOf(i + 1),
+                        LAB_ITEMS[i], Integer.valueOf(rnd(30, 400))});
+            }
+            for (int i = 0; i < TIME_SLOTS.length; i++) {
+                tm.add(new Object[]{day, TIME_SLOTS[i], Integer.valueOf(rnd(10, 120)),
+                        Integer.valueOf(rnd(20, 200))});
+            }
+        }
+        batch(conn, "INSERT INTO TR_LABSTAT_OV (stat_date, blood_collection, blood_efficiency,"
+                + " lab_efficiency) VALUES (?,?,?,?)", ov);
+        batch(conn, "INSERT INTO TR_LABSTAT_RNK (stat_date, rank_type, rank_num, item_name, item_value)"
+                + " VALUES (?,?,?,?,?)", rnk);
+        batch(conn, "INSERT INTO TR_LABSTAT_TM (stat_date, time_slot, blood_count, lab_count)"
+                + " VALUES (?,?,?,?)", tm);
+        out.println("  [检验统计] OV=" + ov.size() + " RNK=" + rnk.size() + " TM=" + tm.size());
+    }
+
+    private static void seedMedTech(Connection conn) throws SQLException {
+        List<Object[]> ov = new ArrayList<Object[]>();
+        List<Object[]> dtl = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            ov.add(new Object[]{day, Integer.valueOf(rnd(150, 600)), rate(75, 99), dec(5, 30),
+                    dec(1, 15), dec(20, 90)});
+            for (String dept : MEDTECH_DEPTS) {
+                dtl.add(new Object[]{day, dept, Integer.valueOf(rnd(20, 120)), rate(70, 99),
+                        Double.valueOf(round2(rnd(5, 30))), Double.valueOf(round2(rnd(1, 15))),
+                        Double.valueOf(round2(rnd(20, 90)))});
+            }
+        }
+        batch(conn, "INSERT INTO TR_MEDTECH_OV (stat_date, check_count, on_time_rate, wait_time,"
+                + " avg_wait_late, avg_report_time) VALUES (?,?,?,?,?,?)", ov);
+        batch(conn, "INSERT INTO TR_MEDTECH_DTL (stat_date, dept_name, check_count, on_time_rate,"
+                + " wait_time, avg_wait_late, avg_report_time)"
+                + " VALUES (?,?,?,?,?,?,?)", dtl);
+        out.println("  [医技统计] OV=" + ov.size() + " DTL=" + dtl.size());
+    }
+
+    private static void seedPatientPortrait(Connection conn) throws SQLException {
+        List<Object[]> age = new ArrayList<Object[]>();
+        List<Object[]> insur = new ArrayList<Object[]>();
+        List<Object[]> idty = new ArrayList<Object[]>();
+        List<Object[]> reg = new ArrayList<Object[]>();
+        List<Object[]> arc = new ArrayList<Object[]>();
+
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            for (String[] dept : DEPTS) {
+                // 页面分「门诊患者 / 住院患者」两个页签，patient_type 用的是缩写 outp / inp，
+                // 不是 DDL 注释里写的 outpatient / inpatient（照注释造过一版，查询全空）
+                for (String ptype : PATIENT_TYPES) {
+                    for (String g : AGE_GROUPS) {
+                        age.add(new Object[]{day, dept[0], ptype, g,
+                                Integer.valueOf(rnd(0, 60)), Integer.valueOf(rnd(5, 200))});
+                    }
+                    for (String ins : INSURANCE) {
+                        insur.add(new Object[]{day, dept[0], ptype, ins, Integer.valueOf(rnd(5, 200))});
+                    }
+                    for (String id : IDENTITY) {
+                        idty.add(new Object[]{day, dept[0], ptype, id, Integer.valueOf(rnd(10, 300))});
+                    }
+                    for (String s : REG_SOURCE) {
+                        reg.add(new Object[]{day, dept[0], ptype, s, Integer.valueOf(rnd(10, 300))});
+                    }
+                    for (String s : ARC_SOURCE) {
+                        arc.add(new Object[]{day, dept[0], ptype, s, Integer.valueOf(rnd(5, 150))});
+                    }
+                }
+            }
+        }
+        batch(conn, "INSERT INTO TR_PAT_PORTRAIT_AGE (stat_date, dept_code, patient_type, age_group,"
+                + " archive_count, outpatient_count) VALUES (?,?,?,?,?,?)", age);
+        batch(conn, "INSERT INTO TR_PAT_PORTRAIT_INSUR (stat_date, dept_code, patient_type,"
+                + " insurance_name, patient_count) VALUES (?,?,?,?,?)", insur);
+        batch(conn, "INSERT INTO TR_PAT_PORTRAIT_IDTY (stat_date, dept_code, patient_type,"
+                + " identity_name, patient_count) VALUES (?,?,?,?,?)", idty);
+        batch(conn, "INSERT INTO TR_PAT_PORTRAIT_REG (stat_date, dept_code, patient_type,"
+                + " source_name, patient_count) VALUES (?,?,?,?,?)", reg);
+        batch(conn, "INSERT INTO TR_PAT_PORTRAIT_ARC (stat_date, dept_code, patient_type,"
+                + " source_name, patient_count) VALUES (?,?,?,?,?)", arc);
+
+        out.println("  [患者画像] AGE=" + age.size() + " INSUR=" + insur.size() + " IDTY=" + idty.size()
+                + " REG=" + reg.size() + " ARC=" + arc.size());
+    }
+
+    /** 门诊质控 11 个指标：列前缀、名称（仅便于阅读）、分母、比率区间 */
+    private static final String[][] QC_INDICATORS = {
+            {"emr_usage_rate", "门诊电子病历使用率", "12000", "70", "99"},
+            {"standard_diagnosis_rate", "门诊标准诊断使用率", "11000", "80", "99"},
+            {"on_time_rate", "门诊准时出诊率", "3000", "85", "99"},
+            {"stop_rate", "门诊停诊率", "3000", "0", "8"},
+            {"chemo_record_rate", "门诊化疗病历记录完整率", "800", "60", "99"},
+            {"chemo_adverse_rate", "门诊化疗严重不良反应发生率", "800", "0", "5"},
+            {"chemo_infusion_rate", "门诊化疗患者静脉治疗相关不良事件发生率", "700", "0", "5"},
+            {"critical_value_rate", "门诊危急值30分钟内通报完成率", "200", "90", "100"},
+            {"blood_draw_error_rate", "门诊静脉采血相关差错发生率", "5000", "0", "3"},
+            {"surgery_complication_rate", "门诊手术并发症发生率", "900", "0", "2"},
+            {"adverse_event_rate", "每千门诊诊疗人次不良事件发生率", "12000", "0", "2"},
+    };
+
+    private static void seedQualityControl(Connection conn) throws SQLException {
+        List<Object[]> rows = new ArrayList<Object[]>();
+        LocalDate m = endDate.withDayOfMonth(1);
+        for (int i = 12; i >= 0; i--) {
+            List<Object> row = new ArrayList<Object>();
+            row.add(m.minusMonths(i).toString().substring(0, 7));
+            for (String[] ind : QC_INDICATORS) {
+                BigDecimal denominator = new BigDecimal(ind[2]);
+                BigDecimal pct = new BigDecimal(rate(Integer.parseInt(ind[3]), Integer.parseInt(ind[4])));
+                row.add(denominator.multiply(pct).divide(new BigDecimal("100"), 0, RoundingMode.HALF_UP));
+                row.add(denominator);
+            }
+            row.add("ETL抽取");
+            rows.add(row.toArray());
+        }
+
+        StringBuilder cols = new StringBuilder("stat_month");
+        StringBuilder marks = new StringBuilder("?");
+        for (String[] ind : QC_INDICATORS) {
+            cols.append(", ").append(ind[0]).append("_num, ").append(ind[0]).append("_den");
+            marks.append(", ?, ?");
+        }
+        batch(conn, "INSERT INTO TR_QC_DTL (" + cols + ", source_type) VALUES (" + marks + ", ?)", rows);
+
+        out.println("  [门诊质控] DTL=" + rows.size());
+    }
+
+    private static void seedRevenue(Connection conn) throws SQLException {
+        List<Object[]> rows = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            for (int i = 0; i < DEPTS.length; i++) {
+                for (int k = 0; k < 3; k++) {
+                    String doctor = DOCTORS[(i * 3 + k) % DOCTORS.length];
+                    double register = round2(rnd(500, 3000));
+                    double medical = round2(rnd(3000, 20000));
+                    double service = round2(rnd(500, 5000));
+                    rows.add(new Object[]{day, DEPTS[i][0], doctor,
+                            Double.valueOf(register), Double.valueOf(medical),
+                            Double.valueOf(round2(register + medical + service)), Double.valueOf(service)});
+                }
+            }
+        }
+        batch(conn, "INSERT INTO TR_REV_OV (stat_date, dept_code, doctor_name, register_revenue,"
+                + " medical_revenue, outpatient_revenue, service_revenue)"
+                + " VALUES (?,?,?,?,?,?,?)", rows);
+        out.println("  [门诊收入] TR_REV_OV=" + rows.size());
+    }
+
+    private static void seedRoomUsage(Connection conn) throws SQLException {
+        List<Object[]> ov = new ArrayList<Object[]>();
+        List<Object[]> dtl = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            ov.add(new Object[]{day, rate(40, 90), rate(50, 95), rate(30, 85), rate(10, 60)});
+            for (String[] dept : DEPTS) {
+                dtl.add(new Object[]{day, dept[0], dept[1],
+                        rate(40, 90), rate(50, 95), rate(30, 85), rate(10, 60)});
+            }
+        }
+        batch(conn, "INSERT INTO TR_ROOM_USE_OV (stat_date, avg_usage, am_usage, pm_usage, holiday_usage)"
+                + " VALUES (?,?,?,?,?)", ov);
+        batch(conn, "INSERT INTO TR_ROOM_USE_DTL (stat_date, dept_code, dept_name, avg_usage,"
+                + " am_usage, pm_usage, holiday_usage)"
+                + " VALUES (?,?,?,?,?,?,?)", dtl);
+        out.println("  [诊室使用率] OV=" + ov.size() + " DTL=" + dtl.size());
+    }
+
+    /**
+     * 投诉/表扬明细本身来自源库（直连 yq_powersfp），本地测试库只放人工补充字段，
+     * 没有对应的源答卷就显示不出来，所以这里不再造数。
+     */
+    private static void seedServiceQuality(Connection conn) throws SQLException {
+        out.println("  [服务质量] 明细来自源库，测试库不造数");
+    }
+
+    private static void seedSpecialtyTreatment(Connection conn) throws SQLException {
+        List<Object[]> rows = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            for (String[] dept : DEPTS) {
+                int cnt = rnd(10, 120);
+                rows.add(new Object[]{day, dept[0], dept[1], Integer.valueOf(cnt),
+                        Double.valueOf(round2(cnt * (30 + rnd(0, 200)))), Integer.valueOf(rnd(5, 100))});
+            }
+        }
+        batch(conn, "INSERT INTO TR_SPEC_TREAT_OV (stat_date, dept_code, dept_name, treatment_count,"
+                + " treatment_amount, patient_count) VALUES (?,?,?,?,?,?)", rows);
+        out.println("  [专科治疗量] TR_SPEC_TREAT_OV=" + rows.size());
+    }
+
+    private static void seedWindowStats(Connection conn) throws SQLException {
+        List<Object[]> ov = new ArrayList<Object[]>();
+        List<Object[]> age = new ArrayList<Object[]>();
+        List<Object[]> tm = new ArrayList<Object[]>();
+        List<Object[]> src = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            ov.add(new Object[]{day, Integer.valueOf(rnd(100, 600)), Integer.valueOf(rnd(80, 500)),
+                    Integer.valueOf(rnd(5, 60))});
+            for (String g : AGE_GROUPS) {
+                age.add(new Object[]{day, g, Integer.valueOf(rnd(5, 150))});
+            }
+            for (String bt : WINDOW_BIZ_TYPES) {
+                for (String t : TIME_SLOTS) {
+                    tm.add(new Object[]{day, bt, t, Integer.valueOf(rnd(10, 200))});
+                }
+            }
+            for (String s : REG_SOURCE) {
+                src.add(new Object[]{day, s, Integer.valueOf(rnd(20, 300))});
+            }
+        }
+        batch(conn, "INSERT INTO TR_WIN_STAT_OV (stat_date, register_count, payment_count, refund_count)"
+                + " VALUES (?,?,?,?)", ov);
+        batch(conn, "INSERT INTO TR_WIN_STAT_AGE (stat_date, age_group, patient_count)"
+                + " VALUES (?,?,?)", age);
+        batch(conn, "INSERT INTO TR_WIN_STAT_TM (stat_date, business_type, time_slot, business_count)"
+                + " VALUES (?,?,?,?)", tm);
+        batch(conn, "INSERT INTO TR_WIN_STAT_SRC (stat_date, source_name, source_count)"
+                + " VALUES (?,?,?)", src);
+        out.println("  [人工窗口] OV=" + ov.size() + " AGE=" + age.size() + " TM=" + tm.size()
+                + " SRC=" + src.size());
+    }
+
+    private static void seedCashSettle(Connection conn) throws SQLException {
+        List<Object[]> ov = new ArrayList<Object[]>();
+        List<Object[]> dtl = new ArrayList<Object[]>();
+        List<Object[]> cht = new ArrayList<Object[]>();
+        // 概览表走 selectOne (CashSettleMapper.queryOverview 无聚合), 只能有 1 行, 写多了报 TooManyResults
+        int[] vals = new int[9];
+        for (int i = 0; i < vals.length; i++) {
+            vals[i] = rnd(20, 400);
+        }
+        ov.add(new Object[]{dayAt(DAYS - 1),
+                Integer.valueOf(vals[0]), Integer.valueOf(rnd(-50, 50)),
+                Integer.valueOf(vals[1]), Integer.valueOf(rnd(-50, 50)),
+                Integer.valueOf(vals[2]), Integer.valueOf(rnd(-50, 50)),
+                Integer.valueOf(vals[3]), Integer.valueOf(rnd(-50, 50)),
+                Integer.valueOf(vals[4]), Integer.valueOf(rnd(-50, 50)),
+                Integer.valueOf(vals[5]), Integer.valueOf(rnd(-50, 50)),
+                Integer.valueOf(vals[6]), Integer.valueOf(rnd(-50, 50)),
+                Integer.valueOf(vals[7]), Integer.valueOf(rnd(-50, 50)),
+                Integer.valueOf(vals[8]), Integer.valueOf(rnd(-50, 50))});
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            // 每个收费员 × 每种业务项都要有数据。三个页签各自的分组口径：
+            //   按收费员统计 → 按 cashier_name 汇总
+            //   按来源方式统计 → 按 item_type 汇总
+            //   工作量报表 → 按 (日期, 收费员) 透视出 5 个业务列
+            // 如果只给每个业务项轮换一个收费员，工作量报表里每个收费员只有 1~2 列有值
+            for (String cashier : CASHIER_NAMES) {
+                for (String itemType : CASHIER_ITEM_TYPES) {
+                    dtl.add(new Object[]{day, day, cashier, itemType,
+                            Double.valueOf(round2(rnd(1000, 20000)))});
+                }
+            }
+        }
+        // 图表数据：页面这张柱图是「日期 × 每日业务量」（副标题显示统计口径），
+        // 所以按天造。表里没有 chart_type 列，用 chart_title 区分两张图：
+        //   按收费员统计 → 收费员业务工作量分析
+        //   按来源方式统计 → 来源方式工作量分析
+        java.text.SimpleDateFormat mdFmt = new java.text.SimpleDateFormat("MM-dd");
+        java.text.SimpleDateFormat ymdFmt = new java.text.SimpleDateFormat("yyyy-MM-dd");
+        String range = ymdFmt.format(dayAt(0)) + "~" + ymdFmt.format(dayAt(DAYS - 1));
+        for (String title : CASHIER_CHART_TITLES) {
+            String subTitle = title.startsWith("收费员") ? "全部收费员" : "全部来源方式";
+            for (int d = 0; d < DAYS; d++) {
+                Date day = dayAt(d);
+                cht.add(new Object[]{day, title, subTitle, range, mdFmt.format(day),
+                        Integer.valueOf(rnd(500, 3000))});
+            }
+        }
+        batch(conn, "INSERT INTO TR_CASH_SETTLE_OV (stat_date, appointment_register,"
+                + " appointment_register_compare, appointment_fetch, appointment_fetch_compare,"
+                + " today_register, today_register_compare, refund, refund_compare, outpatient_charge,"
+                + " outpatient_charge_compare, outpatient_refund, outpatient_refund_compare, prepayment,"
+                + " prepayment_compare, hospital_refund, hospital_refund_compare, discharge_settlement,"
+                + " discharge_settlement_compare)"
+                + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", ov);
+        batch(conn, "INSERT INTO TR_CASH_SETTLE_DTL (stat_date, item_date, cashier_name, item_type,"
+                + " item_value) VALUES (?,?,?,?,?)", dtl);
+        batch(conn, "INSERT INTO TR_CASH_SETTLE_CHT (stat_date, chart_title, chart_subtitle,"
+                + " date_range, category, data_value) VALUES (?,?,?,?,?,?)", cht);
+        out.println("  [收费员结账] OV=" + ov.size() + " DTL=" + dtl.size() + " CHT=" + cht.size());
+    }
+
+    /** 出院结算: 出院记录(pat_visit口径) + 结算主表 + 支付方式, 三表按天同造保持可关联 */
+    private static void seedDischSettle(Connection conn) throws SQLException {
+        List<Object[]> visit = new ArrayList<Object[]>();
+        List<Object[]> master = new ArrayList<Object[]>();
+        List<Object[]> payments = new ArrayList<Object[]>();
+        String[] feeTypes = {"职工医保", "异地职工医保",
+                "居民医保", "自费"};
+        String[] payTypes = {"微信", "支付宝", "银行卡", "现金"};
+        int rcptSeq = 1;
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            int discharges = rnd(5, 30);
+            for (int i = 0; i < discharges; i++) {
+                String patientId = "P" + String.format("%06d", Integer.valueOf(d * 100 + i));
+                String visitId = "V" + String.format("%06d", Integer.valueOf(d * 100 + i));
+                // 90%已结算 10%出院未结算, 偶发有余额/欠费
+                int status;
+                int r = rnd(1, 100);
+                if (r <= 86) {
+                    status = 1;
+                } else if (r <= 96) {
+                    status = 2;
+                } else if (r <= 98) {
+                    status = 3;
+                } else {
+                    status = 4;
+                }
+                double costs = round2(rnd(3000, 60000));
+                double totalPayments = round2(costs * (0.5 + rnd(0, 50) / 100.0));
+                visit.add(new Object[]{day, Integer.valueOf(status), patientId, visitId,
+                        new java.sql.Timestamp(day.getTime()), Double.valueOf(costs),
+                        Double.valueOf(totalPayments)});
+                // 已结算的出结算主表 + 支付方式
+                if (status == 1) {
+                    String rcptNo = "S" + String.format("%08d", Integer.valueOf(rcptSeq++));
+                    String operator = rnd(1, 4) == 1 ? "9111" : "9101";
+                    String feeType = feeTypes[rnd(0, feeTypes.length - 1)];
+                    double charges = round2(costs * (0.9 + rnd(0, 20) / 100.0));
+                    master.add(new Object[]{day, rcptNo, patientId, visitId,
+                            new java.sql.Timestamp(day.getTime()), operator, feeType,
+                            Double.valueOf(costs), Double.valueOf(charges),
+                            Double.valueOf(totalPayments)});
+                    // 每单1~2种支付方式, 收为主偶有退
+                    int ways = rnd(1, 2);
+                    double remain = charges;
+                    for (int w = 0; w < ways; w++) {
+                        String moneyType = payTypes[rnd(0, payTypes.length - 1)];
+                        double payAmount = w == ways - 1 ? remain : round2(charges * rnd(30, 70) / 100.0);
+                        remain = round2(remain - payAmount);
+                        double refunded = rnd(1, 10) == 1 ? round2(payAmount * rnd(5, 30) / 100.0) : Double.valueOf(0);
+                        payments.add(new Object[]{day, rcptNo, patientId, visitId,
+                                new java.sql.Timestamp(day.getTime()), moneyType,
+                                Double.valueOf(payAmount), Double.valueOf(refunded)});
+                    }
+                }
+            }
+        }
+        batch(conn, "INSERT INTO TR_DISCH_SETTLE_VISIT (stat_date, settle_status, patient_id,"
+                + " visit_id, discharge_date_time, total_costs, total_payments)"
+                + " VALUES (?,?,?,?,?,?,?)", visit);
+        batch(conn, "INSERT INTO TR_SETTLE_MASTER (stat_date, rcpt_no, patient_id, visit_id,"
+                + " settling_date, operator_no, charge_type, costs, charges, payments)"
+                + " VALUES (?,?,?,?,?,?,?,?,?,?)", master);
+        batch(conn, "INSERT INTO TR_SETTLE_PAYMENTS (stat_date, rcpt_no, patient_id, visit_id,"
+                + " settling_date, money_type, payment_amount, refunded_amount)"
+                + " VALUES (?,?,?,?,?,?,?,?)", payments);
+        out.println("  [出院结算] VISIT=" + visit.size() + " MASTER=" + master.size()
+                + " PAYMENTS=" + payments.size());
+    }
+
+    private static void seedTreatmentStats(Connection conn) throws SQLException {
+        List<Object[]> ov = new ArrayList<Object[]>();
+        List<Object[]> dtl = new ArrayList<Object[]>();
+        List<Object[]> trend = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            int pc = rnd(60, 400);
+            int tc = pc + rnd(20, 200);
+            double amt = round2(rnd(10000, 150000));
+            ov.add(new Object[]{day, Integer.valueOf(pc), Integer.valueOf(tc), Double.valueOf(amt)});
+            for (String[] dept : DEPTS) {
+                int dpc = rnd(5, 80);
+                int dtc = dpc + rnd(2, 40);
+                dtl.add(new Object[]{day, dept[0], Integer.valueOf(dpc), Integer.valueOf(dtc),
+                        Double.valueOf(round2(rnd(1000, 30000)))});
+            }
+            for (int k = 0; k < 30; k++) {
+                trend.add(new Object[]{day, dayAt(d - k >= 0 ? d - k : 0), Integer.valueOf(rnd(10, 200))});
+            }
+        }
+        batch(conn, "INSERT INTO TR_TREAT_STAT_OV (stat_date, patient_count, treatment_count,"
+                + " treatment_amount) VALUES (?,?,?,?)", ov);
+        batch(conn, "INSERT INTO TR_TREAT_STAT_DTL (stat_date, dept_code, patient_count,"
+                + " treatment_count, treatment_amount) VALUES (?,?,?,?,?)", dtl);
+        batch(conn, "INSERT INTO TR_TREAT_STAT_TREND (stat_date, trend_date, trend_value)"
+                + " VALUES (?,?,?)", trend);
+
+        // 治疗项目明细：页面「TOP10 治疗项目」图用，按天造，后端按项目汇总取前 10
+        List<Object[]> item = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            for (String name : TREAT_ITEMS) {
+                int cnt = rnd(5, 120);
+                item.add(new Object[]{day, name, Integer.valueOf(cnt),
+                        Double.valueOf(round2(cnt * (50 + rnd(0, 300))))});
+            }
+        }
+        batch(conn, "INSERT INTO TR_TREAT_STAT_ITEM (stat_date, item_name, treatment_count,"
+                + " treatment_amount) VALUES (?,?,?,?)", item);
+
+        out.println("  [治疗统计] OV=" + ov.size() + " DTL=" + dtl.size() + " TREND=" + trend.size()
+                + " ITEM=" + item.size());
+    }
+
+    private static void seedInpatPrepay(Connection conn) throws SQLException {
+        // 交易流水:报表按stat_date实时聚合(结算=退项金额为负),渠道由operator_no(9111=自助机)派生
+        List<Object[]> rcpt = new ArrayList<Object[]>();
+        int seq = 0;
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            int n = rnd(15, 60);
+            for (int i = 0; i < n; i++) {
+                seq++;
+                boolean settle = rnd(0, 100) < 25;
+                double amt = settle ? -round2(rnd(2000, 30000)) : round2(rnd(1000, 20000));
+                String operator = rnd(0, 100) < 30 ? "9111" : "10" + rnd(1, 8);
+                java.sql.Timestamp ts = java.sql.Timestamp.valueOf(day.toLocalDate()
+                        .atTime(rnd(8, 17), rnd(0, 59), rnd(0, 59)));
+                rcpt.add(new Object[]{
+                        String.format("P%06d", rnd(1, 3000)),
+                        String.format("V%06d", rnd(1, 2500)),
+                        String.format("R%08d", seq),
+                        settle ? "结算" : "缴存",
+                        Double.valueOf(amt),
+                        INPAT_PAY_TYPES[rnd(0, INPAT_PAY_TYPES.length)],
+                        ts,
+                        day,
+                        operator,
+                        null,
+                        settle ? String.format("A%08d", seq) : null});
+            }
+        }
+        batch(conn, "INSERT INTO TR_INPAT_PREPAY_RCPT (patient_id, visit_id, rcpt_no, transact_type,"
+                + " amount, pay_way, transact_date, stat_date, operator_no, refunded_rcpt_no, acct_no)"
+                + " VALUES (?,?,?,?,?,?,?,?,?,?,?)", rcpt);
+        out.println("  [住院预交金] RCPT=" + rcpt.size());
+    }
+
+    /**
+     * 门诊财务表：保持 RCPT_NO / ACCT_NO 的引用一致，让 bt1~bt12 的 JOIN 都能命中。
+     */
+    private static void seedOutpatientFinance(Connection conn) throws SQLException {
+        List<Object[]> clinic = new ArrayList<Object[]>();
+        List<Object[]> rcpt = new ArrayList<Object[]>();
+        List<Object[]> acct = new ArrayList<Object[]>();
+        List<Object[]> pay = new ArrayList<Object[]>();
+        List<Object[]> queue = new ArrayList<Object[]>();
+        List<Object[]> acctMoney = new ArrayList<Object[]>();
+
+        String[] operators = {"9101", "C746", "W001", "W002", "W003"};
+        String[] sources = {"窗口", "自助机", "微信公众号", "APP"};
+
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            String acctNo = "A" + String.format("%08d", Integer.valueOf(d + 1));
+            int rcptsNum = 0;
+            int refundNum = 0;
+            double totalCosts = 0;
+            double refundAmount = 0;
+
+            //
+            // 票号按「患者 + 当天 + 前缀 + 连号」组织:
+            // queryVisitCounts / queryRcptCountByOperator 会把同患者同日同前缀的连号合并成 1 人次,
+            // 所以每组给 1~4 张连号票, 组与组之间留号码空档, 让报表的人次口径能算出有意义的数字。
+            //
+            int n = rnd(25, 45);
+            int receiptNo = d * 10000;
+            int i = 0;
+            while (i < n) {
+                int groupSize = Math.min(rnd(1, 4), n - i);
+                String patient = "P" + String.format("%05d", Integer.valueOf(rnd(1, 60)));
+                String operator = operators[rnd(0, operators.length - 1)];
+                String prefix = "L" + String.format("%04d", Integer.valueOf(d));
+                String visitNo = "V" + String.format("%08d", Integer.valueOf(d * 1000 + i));
+                Date visitDate = visitDate(day);
+                String firstRcptNo = prefix + String.format("%04d", Integer.valueOf(receiptNo));
+
+                for (int k = 0; k < groupSize; k++) {
+                    String rcptNo = prefix + String.format("%04d", Integer.valueOf(receiptNo + k));
+                    // 每组最多一张退费票, 且必须是组首票 —— 与 REFUNDED_RCPT_NO 的指向一致
+                    boolean isRefund = k == 0 && rnd(0, 100) < 12;
+                    double charges = round2(rnd(50, 2000));
+                    if (isRefund) {
+                        charges = -charges;
+                        refundNum++;
+                        refundAmount += charges;
+                    } else {
+                        rcptsNum++;
+                        totalCosts += charges;
+                    }
+
+                    // IS_RETURN_TYPE 的语义（看 OutpatientFinanceMapper 的三个分支）：
+                    //   1  = 正常就诊（进项，净量 +1）
+                    //   -1 = 退号（退项，净量 -1）
+                    // 写反了的话「净量」会变成负数，柱状图从顶部零点往下长（看着就是倒的）
+                    clinic.add(new Object[]{
+                            patient, day, visitDate, visitNo,
+                            isRefund ? day : null, Integer.valueOf(isRefund ? -1 : 1),
+                            Integer.valueOf(isRefund ? 2 : 1),
+                            Double.valueOf(round2(rnd(5, 50))), Double.valueOf(round2(rnd(10, 120))),
+                            DEPTS[rnd(0, DEPTS.length - 1)][1] + "|" + day,
+                            (rnd(0, 1) == 0) ? "上午" : "下午", operator
+                    });
+                    rcpt.add(new Object[]{
+                            rcptNo, patient, day, visitDate, Double.valueOf(charges),
+                            Double.valueOf(charges), isRefund ? firstRcptNo : null,
+                            operator, (rnd(0, 1) == 0) ? "1" : "2"
+                    });
+                    for (int m = 0; m < 2; m++) {
+                        String mt = MONEY_TYPES[rnd(0, MONEY_TYPES.length - 1)];
+                        pay.add(new Object[]{rcptNo, mt,
+                                Double.valueOf(isRefund ? 0d : charges),
+                                Double.valueOf(isRefund ? charges : 0d)});
+                    }
+                    if (rnd(0, 100) < 60) {
+                        queue.add(new Object[]{
+                                "S" + String.format("%08d", Integer.valueOf(d * 1000 + i)), patient,
+                                day, visitNo, sources[rnd(0, sources.length - 1)],
+                                "reserve", "used", visitDate
+                        });
+                    }
+                }
+                receiptNo += groupSize + rnd(1, 3);
+                i += groupSize;
+            }
+            acct.add(new Object[]{acctNo, day, day, operators[rnd(0, operators.length - 1)],
+                    Double.valueOf(round2(totalCosts)), Double.valueOf(round2(totalCosts + refundAmount)),
+                    Double.valueOf(round2(refundAmount)),
+                    Integer.valueOf(rcptsNum), Integer.valueOf(refundNum)});
+            for (String mt : MONEY_TYPES) {
+                acctMoney.add(new Object[]{acctNo, mt, Double.valueOf(round2(rnd(1000, 50000))),
+                        Double.valueOf(round2(rnd(0, 5000)))});
+            }
+        }
+
+        batch(conn, "INSERT INTO TR_OUTP_FIN_CLINIC_MASTER (PATIENT_ID, STAT_DATE, VISIT_DATE, VISIT_NO,"
+                + " RETURNED_DATE, IS_RETURN_TYPE, REGISTRATION_STATUS, REGIST_FEE, CLINIC_FEE, CLINIC_LABEL, VISIT_TIME_DESC,"
+                + " OPERATOR_NO, APPOINTS_INDICATOR) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1)", clinic);
+        batch(conn, "INSERT INTO TR_OUTP_FIN_RCPT_ACCT (RCPT_NO, PATIENT_ID, STAT_DATE, VISIT_DATE,"
+                + " TOTAL_CHARGES, TOTAL_COSTS, REFUNDED_RCPT_NO, OPERATOR_NO, BILL_CLASS)"
+                + " VALUES (?,?,?,?,?,?,?,?,?)", rcpt);
+        batch(conn, "INSERT INTO TR_OUTP_FIN_ACCT_MASTER (ACCT_NO, ACCT_DATE, STAT_DATE, OPERATOR_NO,"
+                + " TOTAL_COSTS, TOTAL_INCOMES, REFUND_AMOUNT, RCPTS_NUM, REFUND_NUM)"
+                + " VALUES (?,?,?,?,?,?,?,?,?)", acct);
+        batch(conn, "INSERT INTO TR_OUTP_FIN_PAYMENTS_MONEY (RCPT_NO, MONEY_TYPE, PAYMENT_AMOUNT,"
+                + " REFUNDED_AMOUNT) VALUES (?,?,?,?)", pay);
+        batch(conn, "INSERT INTO TR_OUTP_FIN_MOP_QUEUE (SCHEDULE_ID, PATIENT_ID, STAT_DATE, VISIT_NO,"
+                + " SOURCE_NAME, QUEUE_TYPE, IS_USED, VISIT_DATE, APPOINTS_INDICATOR)"
+                + " VALUES (?,?,?,?,?,?,?,?,1)", queue);
+        batch(conn, "INSERT INTO TR_OUTP_FIN_ACCT_MONEY (ACCT_NO, MONEY_TYPE, INCOME_AMOUNT,"
+                + " REFUNDED_AMOUNT) VALUES (?,?,?,?)", acctMoney);
+
+        out.println("  [门诊财务] CLINIC=" + clinic.size() + " RCPT=" + rcpt.size() + " ACCT=" + acct.size()
+                + " PAY=" + pay.size() + " QUEUE=" + queue.size() + " ACCT_MONEY=" + acctMoney.size());
+    }
+
+    private static void seedDailyWideTable(Connection conn) throws SQLException {
+        List<Object[]> rows = new ArrayList<Object[]>();
+        for (int d = 0; d < DAYS; d++) {
+            Date day = dayAt(d);
+            for (String[] dept : DEPTS) {
+                int total = rnd(80, 500);
+                int tuiHao = rnd(2, Math.max(3, total / 12));
+                int shuangYue = rnd(2, Math.max(3, total / 15));
+                int[] tuiRegion = split(tuiHao, 5);
+                int[] shuangRegion = split(shuangYue, 5);
+                int window = rnd(0, tuiHao);
+                int self = tuiHao - window;
+                int[] tuiAge = split(tuiHao, AGE_GROUPS.length);
+                int[] shuangAge = split(shuangYue, AGE_GROUPS.length);
+
+                List<Object> row = new ArrayList<Object>();
+                row.add(day);
+                row.add(dept[0]);
+                row.add(Integer.valueOf(total));
+                row.add(Integer.valueOf(tuiHao));
+                row.add(Integer.valueOf(shuangYue));
+                for (int v : tuiRegion) {
+                    row.add(Integer.valueOf(v));
+                }
+                for (int v : shuangRegion) {
+                    row.add(Integer.valueOf(v));
+                }
+                row.add(Integer.valueOf(window));
+                row.add(Integer.valueOf(self));
+                for (int v : tuiAge) {
+                    row.add(Integer.valueOf(v));
+                }
+                for (int v : shuangAge) {
+                    row.add(Integer.valueOf(v));
+                }
+                rows.add(row.toArray());
+            }
+        }
+        StringBuilder cols = new StringBuilder();
+        cols.append("stats_date, dept_code, total_guahao, tui_hao_shu, shuang_yue_shu,");
+        cols.append(" tui_hao_chong_qing, tui_hao_si_chuan, tui_hao_gui_zhou, tui_hao_yun_nan, tui_hao_qi_ta,");
+        cols.append(" shuang_yue_chong_qing, shuang_yue_si_chuan, shuang_yue_gui_zhou, shuang_yue_yun_nan,");
+        cols.append(" shuang_yue_qi_ta, tui_hao_chuang_kou, tui_hao_zi_zhu_ji");
+        for (int i = 0; i < AGE_GROUPS.length; i++) {
+            cols.append(", tui_hao_age_").append(ageSuffix(i));
+        }
+        for (int i = 0; i < AGE_GROUPS.length; i++) {
+            cols.append(", shuang_yue_age_").append(ageSuffix(i));
+        }
+
+        StringBuilder marks = new StringBuilder("?");
+        for (int i = 0; i < 2 + 3 + 5 + 5 + 2 + AGE_GROUPS.length + AGE_GROUPS.length; i++) {
+            marks.append(",?");
+        }
+
+        batch(conn, "INSERT INTO TR_OUTPATIENT_STATS_DAY_RESULT (" + cols + ") VALUES (" + marks + ")",
+                rows);
+        out.println("  [门诊每日宽表] TR_OUTPATIENT_STATS_DAY_RESULT=" + rows.size());
+    }
+
+    /** 年龄列后缀，与 20 号 DDL 的列名一一对应。 */
+    private static String ageSuffix(int i) {
+        String[] suffixes = {"0_14", "15_19", "20_29", "30_39", "40_49",
+                "50_59", "60_69", "70_79", "80_89", "90_up"};
+        return suffixes[i];
+    }
+
+    // ------------------------------------------------------------------
+    // 工具方法
+    // ------------------------------------------------------------------
+
+    /** 第 d 天的日期，d=0 表示统计区间第一天。 */
+    private static Date dayAt(int d) {
+        return Date.valueOf(startDate.plusDays(d));
+    }
+
+    /**
+     * 就诊日期：大部分与统计日期同日，少量跨日，另有一小部分远早于 2025-02-08，
+     * 以便 bt8 的「当日挂号 / 门诊缴费」两个分支都有数据。
+     */
+    private static Date visitDate(Date statDate) {
+        int r = rnd(0, 99);
+        LocalDate base = statDate.toLocalDate();
+        if (r < 70) {
+            return statDate;
+        }
+        if (r < 90) {
+            return Date.valueOf(base.minusDays(rnd(1, 5)));
+        }
+        return Date.valueOf(base.minusDays(rnd(200, 900)));
+    }
+
+    /** 把一个总数拆成 parts 份，合计保持不变。 */
+    private static int[] split(int total, int parts) {
+        int[] res = new int[parts];
+        int left = total;
+        for (int i = 0; i < parts - 1 && left > 0; i++) {
+            int v = rnd(0, left);
+            res[i] = v;
+            left -= v;
+        }
+        res[parts - 1] = Math.max(0, left);
+        return res;
+    }
+
+    /** 百分比字符串，如 "87.35"。 */
+    private static String rate(int min, int max) {
+        return String.valueOf(round2(min + rnd.nextDouble() * (max - min)));
+    }
+
+    /** 比率分母固定值（造数用，配合 num 组成 分子/100 的比率） */
+    private static final java.math.BigDecimal DEN = java.math.BigDecimal.valueOf(100);
+
+    /** [min,max] 区间两位小数的分子数值。 */
+    private static java.math.BigDecimal num(int min, int max) {
+        return new java.math.BigDecimal(rate(min, max));
+    }
+
+    /** 按月环比增长率字符串。 */
+    private static String growth(int current, int last) {
+        if (last == 0) {
+            return "0.00";
+        }
+        return String.valueOf(round2((current - last) * 100.0d / last));
+    }
+
+    /** 一位小数。 */
+    private static String dec(int min, int max) {
+        return String.valueOf(round2(min + rnd.nextDouble() * (max - min)));
+    }
+
+    private static double round2(double v) {
+        return Math.round(v * 100.0d) / 100.0d;
+    }
+
+    private static int rnd(int min, int max) {
+        if (max <= min) {
+            return min;
+        }
+        return min + rnd.nextInt(max - min + 1);
+    }
+
+    /**
+     * 批量插入。
+     */
+    private static void batch(Connection conn, String sql, List<Object[]> rows) throws SQLException {
+        if (rows.isEmpty()) {
+            return;
+        }
+        // 先校验参数个数，否则 Oracle 只会报 ORA-00947 之类难以定位的错误
+        int expected = countParams(sql);
+        int got = rows.get(0).length;
+        if (expected != got) {
+            throw new SQLException("参数个数不匹配: SQL 需要 " + expected + " 个, 实际提供 " + got
+                    + " 个。SQL = " + sql);
+        }
+        PreparedStatement ps = null;
+        try {
+            ps = conn.prepareStatement(sql);
+            int n = 0;
+            for (Object[] row : rows) {
+                for (int i = 0; i < row.length; i++) {
+                    ps.setObject(i + 1, row[i]);
+                }
+                ps.addBatch();
+                if (++n % 500 == 0) {
+                    ps.executeBatch();
+                }
+            }
+            ps.executeBatch();
+            conn.commit();
+        } finally {
+            if (ps != null) {
+                ps.close();
+            }
+        }
+    }
+
+    private static int countParams(String sql) {
+        int n = 0;
+        for (int i = 0; i < sql.length(); i++) {
+            if (sql.charAt(i) == '?') {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static void close(ResultSet r, Statement s) {
+        if (r != null) {
+            try {
+                r.close();
+            } catch (SQLException ignore) {
+                // ignore
+            }
+        }
+        if (s != null) {
+            try {
+                s.close();
+            } catch (SQLException ignore) {
+                // ignore
+            }
+        }
+    }
+
+    private ReportTestDataSeeder() {
+    }
+}

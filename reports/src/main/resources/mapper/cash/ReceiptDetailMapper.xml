@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.reports.mapper.ReceiptDetailMapper">
+
+    <!-- 收据量明细： 按天/按月+操作员， 两表均按STAT_DATE过滤 -->
+    <select id="queryStats" resultType="com.reports.dto.response.cash.ReceiptDetailItem">
+        SELECT
+            COALESCE(c.item_date, a.item_date) AS itemDate,
+            COALESCE(c.oper_no, a.oper_no) AS operNo,
+            CASE WHEN s.staff_name IS NOT NULL AND s.staff_name != ''
+                 THEN s.staff_name || '(' || COALESCE(c.oper_no, a.oper_no) || ')'
+                 ELSE COALESCE(c.oper_no, a.oper_no) END AS operName,
+            NVL(c.reg_cnt, 0) AS regCnt,
+            NVL(a.rcpt_cnt, 0) AS rcptCnt,
+            NVL(c.valid_reg_cnt, 0) AS validRegCnt,
+            NVL(a.refund_cnt, 0) AS refundCnt
+        FROM (
+            SELECT
+                <choose>
+                    <when test="timeDimension == 'month'">TO_CHAR(TRUNC(STAT_DATE, 'MM'), 'YYYY-MM')</when>
+                    <otherwise>TO_CHAR(TRUNC(STAT_DATE), 'YYYY-MM-DD')</otherwise>
+                </choose> AS item_date,
+                OPERATOR_NO AS oper_no,
+                COUNT(1) AS reg_cnt,
+                SUM(CASE WHEN REGIST_FEE &gt; 0 THEN 1 ELSE 0 END) AS valid_reg_cnt
+            FROM TR_OUTP_FIN_CLINIC_MASTER
+            WHERE STAT_DATE &gt;= #{startDate}
+              AND STAT_DATE &lt; #{endDate} + 1
+              AND IS_RETURN_TYPE = 1
+              AND OPERATOR_NO IS NOT NULL
+            <if test="operatorNo != null and operatorNo != ''">
+              AND OPERATOR_NO = #{operatorNo}
+            </if>
+            GROUP BY
+                <choose>
+                    <when test="timeDimension == 'month'">TRUNC(STAT_DATE, 'MM')</when>
+                    <otherwise>TRUNC(STAT_DATE)</otherwise>
+                </choose>,
+                OPERATOR_NO
+        ) c
+        FULL OUTER JOIN (
+            SELECT
+                <choose>
+                    <when test="timeDimension == 'month'">TO_CHAR(TRUNC(STAT_DATE, 'MM'), 'YYYY-MM')</when>
+                    <otherwise>TO_CHAR(TRUNC(STAT_DATE), 'YYYY-MM-DD')</otherwise>
+                </choose> AS item_date,
+                OPERATOR_NO AS oper_no,
+                SUM(NVL(RCPTS_NUM, 0)) AS rcpt_cnt,
+                SUM(NVL(REFUND_NUM, 0)) AS refund_cnt
+            FROM TR_OUTP_FIN_ACCT_MASTER
+            WHERE STAT_DATE &gt;= #{startDate}
+              AND STAT_DATE &lt; #{endDate} + 1
+              AND OPERATOR_NO IS NOT NULL
+            <if test="operatorNo != null and operatorNo != ''">
+              AND OPERATOR_NO = #{operatorNo}
+            </if>
+            GROUP BY
+                <choose>
+                    <when test="timeDimension == 'month'">TRUNC(STAT_DATE, 'MM')</when>
+                    <otherwise>TRUNC(STAT_DATE)</otherwise>
+                </choose>,
+                OPERATOR_NO
+        ) a ON a.item_date = c.item_date AND a.oper_no = c.oper_no
+        LEFT JOIN (
+            SELECT STAFF_CODE, MAX(STAFF_NAME) AS staff_name
+            FROM TR_STAFF_DICT
+            WHERE STAFF_CODE IS NOT NULL
+            GROUP BY STAFF_CODE
+        ) s ON s.STAFF_CODE = COALESCE(c.oper_no, a.oper_no)
+        ORDER BY COALESCE(c.item_date, a.item_date), COALESCE(c.oper_no, a.oper_no)
+    </select>
+
+    <select id="queryOperators" resultType="com.reports.dto.response.cash.ReceiptDetailItem">
+        SELECT t.oper_no AS operNo,
+               CASE WHEN MAX(s.staff_name) IS NOT NULL AND MAX(s.staff_name) != ''
+                    THEN MAX(s.staff_name) || '(' || t.oper_no || ')'
+                    ELSE t.oper_no END AS operName
+        FROM (
+            SELECT OPERATOR_NO AS oper_no FROM TR_OUTP_FIN_CLINIC_MASTER
+            WHERE STAT_DATE &gt;= #{startDate} AND STAT_DATE &lt; #{endDate} + 1
+            UNION
+            SELECT OPERATOR_NO AS oper_no FROM TR_OUTP_FIN_ACCT_MASTER
+            WHERE STAT_DATE &gt;= #{startDate} AND STAT_DATE &lt; #{endDate} + 1
+        ) t
+        LEFT JOIN TR_STAFF_DICT s ON s.STAFF_CODE = t.oper_no
+        WHERE t.oper_no IS NOT NULL
+        GROUP BY t.oper_no
+        ORDER BY t.oper_no
+    </select>
+
+</mapper>

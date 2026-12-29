@@ -475,11 +475,23 @@ class DictManager {
         html += `<li class="page-item ${current === 1 ? 'disabled' : ''}">
             <a class="page-link" href="#" data-page="${current - 1}">&lt;</a>
         </li>`;
+        const items = [];
         for (let i = 1; i <= totalPages; i++) {
-            html += `<li class="page-item ${i === current ? 'active' : ''}">
-                <a class="page-link" href="#" data-page="${i}">${i}</a>
-            </li>`;
+            if (totalPages > 7 && Math.abs(i - current) > 2 && i !== 1 && i !== totalPages) {
+                if (items[items.length - 1] !== '...') items.push('...');
+                continue;
+            }
+            items.push(i);
         }
+        items.forEach(i => {
+            if (i === '...') {
+                html += '<li class="page-item disabled"><span class="page-link">…</span></li>';
+            } else {
+                html += `<li class="page-item ${i === current ? 'active' : ''}">
+                    <a class="page-link" href="#" data-page="${i}">${i}</a>
+                </li>`;
+            }
+        });
         html += `<li class="page-item ${current === totalPages ? 'disabled' : ''}">
             <a class="page-link" href="#" data-page="${current + 1}">&gt;</a>
         </li>`;

@@ -526,7 +526,8 @@ body {
 }
 
 .pagination-controls .form-select {
-    width: 90px;
+    width: 110px;
+    flex-shrink: 0;
 }
 
 .page-jump-input {

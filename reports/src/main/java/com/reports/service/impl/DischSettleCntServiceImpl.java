@@ -5,6 +5,8 @@ import com.reports.config.HisMidTableSwitchConfig;
 import com.reports.config.ReportDataConfig;
 import com.reports.dto.request.DischSettleCntRequest;
 import com.reports.dto.response.cash.discharge.settlement.PersonCountItem;
+import com.reports.enums.ResultCode;
+import com.reports.exception.BusinessException;
 import com.reports.mapper.DischSettleCntMapper;
 import com.reports.service.DischSettleCntService;
 import lombok.extern.slf4j.Slf4j;
@@ -71,8 +73,8 @@ public class DischSettleCntServiceImpl implements DischSettleCntService {
             }
             return PersonCountMergeSupport.sortByDisplayKeys(result);
         } catch (Exception e) {
-            log.warn("查询出院结算人次失败", e);
-            return new ArrayList<>();
+            log.error("查询出院结算人次失败", e);
+            throw new BusinessException(ResultCode.SYSTEM_ERROR, "出院结算人次查询失败，请稍后重试");
         }
     }
 

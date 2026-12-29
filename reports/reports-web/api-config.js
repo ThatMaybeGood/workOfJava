@@ -156,6 +156,10 @@ const API_CONFIG = {
         'reports.cash.pre-hosp-oper': {
             endpoint: '/api/cash/pre-hosp-oper'
         },
+        // 收据量明细
+        'reports.cash.receipt-detail': {
+            endpoint: '/api/cash/receipt-detail'
+        },
         // 医保对账每日对比
         'reports.cash.mi-recon': {
             endpoint: '/api/cash/mi-recon'
@@ -169,6 +173,10 @@ const API_CONFIG = {
 
 // 医保对账文件上传(multipart, 不走JSON网关): 地址跟随baseUrl(同一台后端服务),
 // 前后端不同机部署时只需改上面baseUrl的IP, 上传自动走同一地址
+// 本机localhost访问时指向同源后端，避免误请求内网固定IP
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && API_CONFIG.baseUrl.indexOf(location.origin) !== 0) {
+    API_CONFIG.baseUrl = location.origin + '/reports/gateway';
+}
 API_CONFIG.miReconUploadUrl = API_CONFIG.baseUrl.replace(/\/gateway$/, '/mi-recon/upload');
 
 /**
@@ -184,7 +192,7 @@ async function apiRequest(methodKey, endpointKey, requestBody = null) {
     // 按天查询跨度限制(1个月/31天): 防日期框选几年把共享库打满, 按月不受限(月份控件本身限12个月)
     const spanErr = daySpanError(requestBody);
     if (spanErr) {
-        GlobalErrorDialog.error(spanErr);
+        GlobalErrorDialog.error(spanErr, '提示');
         throw new Error(spanErr);
     }
 
@@ -223,9 +231,11 @@ async function apiRequest(methodKey, endpointKey, requestBody = null) {
         return response.body;
     }
 
-    // 业务错误
+    // 业务错误(标记businessError由页面决定弹窗, 避免与网络错误的GlobalErrorDialog重复弹)
     const errorMsg = response.result ? (response.result.sub_msg || response.result.msg || '请求失败') : '未知错误';
-    throw new Error(errorMsg);
+    const bizErr = new Error(errorMsg);
+    bizErr.businessError = true;
+    throw bizErr;
 }
 
 // 接口超时（毫秒）。后端连不上库时请求会长时间挂起（Oracle 建连重试），
@@ -271,14 +281,14 @@ const GlobalErrorDialog = (() => {
     const css = `
         #globalErrorMask{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(15,32,42,0.38);z-index:100001;display:none;align-items:center;justify-content:center}
         #globalErrorMask.show{display:flex}
-        .global-error-box{width:460px;max-width:92vw;max-height:76vh;background:#fff;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,0.25);display:flex;flex-direction:column;overflow:hidden;animation:globalErrIn .18s ease-out}
+        .global-error-box{width:520px;max-width:92vw;max-height:76vh;background:#fff;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,0.25);display:flex;flex-direction:column;overflow:hidden;animation:globalErrIn .18s ease-out}
         @keyframes globalErrIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
         .global-error-head{display:flex;align-items:center;gap:10px;padding:16px 20px 12px;border-bottom:1px solid #f0e3e3}
-        .global-error-icon{width:22px;height:22px;border-radius:50%;background:#c62828;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0}
-        .global-error-title{font-size:15px;font-weight:700;color:#8e1c1c}
-        .global-error-body{flex:1;overflow-y:auto;padding:12px 20px;display:flex;flex-direction:column;gap:8px;min-height:60px}
-        .global-error-item{display:flex;gap:10px;align-items:baseline;font-size:13px;line-height:1.6;color:#455a64;background:#fdf6f6;border-radius:8px;padding:8px 12px;border-left:3px solid #c62828}
-        .global-error-time{color:#90a4ae;font-size:12px;white-space:nowrap;font-weight:600;flex-shrink:0}
+        .global-error-icon{width:24px;height:24px;border-radius:50%;background:#c62828;color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0}
+        .global-error-title{font-size:16px;font-weight:700;color:#8e1c1c}
+        .global-error-body{flex:1;overflow-y:auto;padding:16px 20px;display:flex;flex-direction:column;gap:8px;min-height:64px}
+        .global-error-item{display:flex;gap:10px;align-items:baseline;font-size:15px;font-weight:600;line-height:1.6;color:#263238;background:#fff5f5;border-radius:8px;padding:12px 14px;border-left:4px solid #c62828}
+        .global-error-time{color:#78909c;font-size:13px;font-weight:600;white-space:nowrap;flex-shrink:0}
         .global-error-foot{padding:12px 20px 16px;display:flex;justify-content:flex-end;border-top:1px solid #eef2f5}
         .global-error-close{border:none;padding:8px 26px;border-radius:8px;background:#0b5e7e;color:#fff;font-size:13px;font-weight:600;cursor:pointer}
         .global-error-close:hover{background:#08475f}`;
@@ -305,12 +315,19 @@ const GlobalErrorDialog = (() => {
     });
 
     return {
-        error(message) {
+        error(message, title) {
+            mask.querySelector('.global-error-title').textContent = title || '请求失败';
             const body = document.getElementById('globalErrorBody');
             const item = document.createElement('div');
             item.className = 'global-error-item';
-            const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-            item.innerHTML = `<span class="global-error-time">${time}</span><span>${message || '请求失败，请稍后重试'}</span>`;
+            const timeText = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+            const tSpan = document.createElement('span');
+            tSpan.className = 'global-error-time';
+            tSpan.textContent = timeText;
+            const mSpan = document.createElement('span');
+            mSpan.textContent = message || '请求失败，请稍后重试';
+            item.appendChild(tSpan);
+            item.appendChild(mSpan);
             body.appendChild(item);
             body.scrollTop = body.scrollHeight;
             mask.classList.add('show');
@@ -504,6 +521,10 @@ function callMockService(methodKey, endpointKey, params) {
         'reports.cash.pre-hosp-oper': {
             endpoint: (p) => MockService.getPreHospOperData(p)
         },
+        // 收据量明细
+        'reports.cash.receipt-detail': {
+            endpoint: (p) => MockService.getReceiptDetailData(p)
+        },
         // 医保对账每日对比
         'reports.cash.mi-recon': {
             endpoint: (p) => MockService.getMiReconData(p)
@@ -545,15 +566,16 @@ function escHtml(v) {
         .replace(/'/g, '&#39;');
 }
 
-/** 按天查询起始~结束跨度校验: 超1个月(31天)返回错误文案, 否则null。timeDimension优先于dimension(出院结算人次的dimension是统计维度非时间维度) */
+/** 按天查询起始~结束跨度校验: 超1个月(31天)返回错误文案, 否则null。timeDimension优先于dimension(出院结算人次的dimension是统计维度非时间维度)，门诊财务按天传timeType=2 */
 function daySpanError(body) {
     if (!body || typeof body !== 'object') return null;
     const dim = body.timeDimension || body.dimension;
-    if (dim !== 'day') return null;
+    const isDay = dim === 'day' || body.timeType === 2 || body.timeType === '2';
+    if (!isDay) return null;
     const s = body.startDate, e = body.endDate;
     if (!s || !e) return null;
     const span = Math.round((new Date(e) - new Date(s)) / 86400000);
-    return span > 31 ? '按天查询时间范围不能超过1个月，请缩小起始和结束日期' : null;
+    return span > 31 ? `按天查询不能超过1个月（当前：${s} 至 ${e}）` : null;
 }
 
 /**

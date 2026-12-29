@@ -5,6 +5,8 @@ import com.reports.config.ReportDataConfig;
 import com.reports.dto.request.PreHospTransRequest;
 import com.reports.dto.response.cash.prehosp.PreHospTransItem;
 import com.reports.entity.PreHospOperEntity;
+import com.reports.enums.ResultCode;
+import com.reports.exception.BusinessException;
 import com.reports.mapper.PreHospOperMapper;
 import com.reports.mapper.PreHospTransMidMapper;
 import com.reports.service.PreHospTransHisService;
@@ -73,8 +75,8 @@ public class PreHospTransServiceImpl implements PreHospTransService {
             fillOperName(rows);
             return rows;
         } catch (Exception e) {
-            log.warn("查询院前转住院统计失败", e);
-            return new ArrayList<>();
+            log.error("查询院前转住院统计失败", e);
+            throw new BusinessException(ResultCode.SYSTEM_ERROR, "院前转住院统计查询失败，请稍后重试");
         }
     }
 
