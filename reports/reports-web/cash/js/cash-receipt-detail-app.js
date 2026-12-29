@@ -6,6 +6,7 @@ class ReceiptDetailApp {
     constructor() {
         this.columns = [
             { key: 'itemDate', label: '日期' },
+            { key: 'operNo', label: '工号' },
             { key: 'operName', label: '姓名' },
             { key: 'regCnt', label: '挂号量' },
             { key: 'rcptCnt', label: '收据张数' },
@@ -229,7 +230,8 @@ class ReceiptDetailApp {
             if (c.key === 'itemDate') {
                 return spans[i] ? `<td rowspan="${spans[i]}">${escHtml(row.itemDate)}</td>` : '';
             }
-            return `<td>${escHtml(row[c.key] == null ? 0 : row[c.key])}</td>`;
+            const emptyVal = (c.key === 'operNo' || c.key === 'operName') ? '' : 0;
+            return `<td>${escHtml(row[c.key] == null ? emptyVal : row[c.key])}</td>`;
         }).join('') + '</tr>').join('');
 
         if (all.length > 0) {

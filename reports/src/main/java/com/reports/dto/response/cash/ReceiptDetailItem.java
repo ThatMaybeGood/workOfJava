@@ -18,7 +18,7 @@ public class ReceiptDetailItem implements Serializable {
     /** 操作员工号 */
     private String operNo;
 
-    /** 姓名(匹配字典显示姓名(工号), 未匹配显示工号) */
+    /** 姓名(按staff_code/login_account/xq_id匹配人员字典, 未匹配回退工号) */
     private String operName;
 
     /** 挂号量(IS_RETURN_TYPE=1) */

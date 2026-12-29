@@ -832,8 +832,8 @@ const MockService = {
                 const dates = genDischCntDates(params.startDate, params.endDate, params.timeDimension || 'day');
                 const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
                 const operators = [
-                    { operNo: 'S011', operName: '张收费(S011)' },
-                    { operNo: 'S012', operName: '李收费(S012)' }
+                    { operNo: 'S011', name: '张收费' },
+                    { operNo: 'S012', name: '李收费' }
                 ].filter(o => !params.operatorNo || o.operNo === params.operatorNo);
                 const list = [];
                 dates.forEach(itemDate => {
@@ -844,7 +844,7 @@ const MockService = {
                         const refundCnt = rand(0, 8);
                         const subtotal = regCnt + rcptCnt - validRegCnt;
                         list.push({
-                            itemDate, operNo: op.operNo, operName: op.operName,
+                            itemDate, operNo: op.operNo, operName: op.name,
                             regCnt, rcptCnt, validRegCnt, subtotal, refundCnt,
                             selfPrintCnt: 0, total: subtotal + refundCnt
                         });

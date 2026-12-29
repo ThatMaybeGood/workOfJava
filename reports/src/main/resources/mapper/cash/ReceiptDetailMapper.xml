@@ -7,9 +7,7 @@
         SELECT
             COALESCE(c.item_date, a.item_date) AS itemDate,
             COALESCE(c.oper_no, a.oper_no) AS operNo,
-            CASE WHEN s.staff_name IS NOT NULL AND s.staff_name != ''
-                 THEN s.staff_name || '(' || COALESCE(c.oper_no, a.oper_no) || ')'
-                 ELSE COALESCE(c.oper_no, a.oper_no) END AS operName,
+            COALESCE(s1.staff_name, s2.staff_name, s3.staff_name, COALESCE(c.oper_no, a.oper_no)) AS operName,
             NVL(c.reg_cnt, 0) AS regCnt,
             NVL(a.rcpt_cnt, 0) AS rcptCnt,
             NVL(c.valid_reg_cnt, 0) AS validRegCnt,
@@ -61,19 +59,16 @@
                 </choose>,
                 OPERATOR_NO
         ) a ON a.item_date = c.item_date AND a.oper_no = c.oper_no
-        LEFT JOIN (
-            SELECT STAFF_CODE, MAX(STAFF_NAME) AS staff_name
-            FROM TR_STAFF_DICT
-            WHERE STAFF_CODE IS NOT NULL
-            GROUP BY STAFF_CODE
-        ) s ON s.STAFF_CODE = COALESCE(c.oper_no, a.oper_no)
+        <include refid="staffNameJoins">
+            <property name="operExpr" value="COALESCE(c.oper_no, a.oper_no)"/>
+        </include>
         ORDER BY COALESCE(c.item_date, a.item_date), COALESCE(c.oper_no, a.oper_no)
     </select>
 
     <select id="queryOperators" resultType="com.reports.dto.response.cash.ReceiptDetailItem">
         SELECT t.oper_no AS operNo,
-               CASE WHEN MAX(s.staff_name) IS NOT NULL AND MAX(s.staff_name) != ''
-                    THEN MAX(s.staff_name) || '(' || t.oper_no || ')'
+               CASE WHEN COALESCE(MAX(s1.staff_name), MAX(s2.staff_name), MAX(s3.staff_name)) IS NOT NULL
+                    THEN COALESCE(MAX(s1.staff_name), MAX(s2.staff_name), MAX(s3.staff_name)) || '(' || t.oper_no || ')'
                     ELSE t.oper_no END AS operName
         FROM (
             SELECT OPERATOR_NO AS oper_no FROM TR_OUTP_FIN_CLINIC_MASTER
@@ -82,10 +77,34 @@
             SELECT OPERATOR_NO AS oper_no FROM TR_OUTP_FIN_ACCT_MASTER
             WHERE STAT_DATE &gt;= #{startDate} AND STAT_DATE &lt; #{endDate} + 1
         ) t
-        LEFT JOIN TR_STAFF_DICT s ON s.STAFF_CODE = t.oper_no
+        <include refid="staffNameJoins">
+            <property name="operExpr" value="t.oper_no"/>
+        </include>
         WHERE t.oper_no IS NOT NULL
         GROUP BY t.oper_no
         ORDER BY t.oper_no
     </select>
+
+    <!-- 操作员匹配人员字典： 依次按工号staff_code、登录账号login_account、数字ID xq_id匹配 -->
+    <sql id="staffNameJoins">
+        LEFT JOIN (
+            SELECT STAFF_CODE AS code, MAX(STAFF_NAME) AS staff_name
+            FROM TR_STAFF_DICT
+            WHERE STAFF_CODE IS NOT NULL AND STAFF_NAME IS NOT NULL AND STAFF_NAME != ''
+            GROUP BY STAFF_CODE
+        ) s1 ON s1.code = ${operExpr}
+        LEFT JOIN (
+            SELECT LOGIN_ACCOUNT AS code, MAX(STAFF_NAME) AS staff_name
+            FROM TR_STAFF_DICT
+            WHERE LOGIN_ACCOUNT IS NOT NULL AND STAFF_NAME IS NOT NULL AND STAFF_NAME != ''
+            GROUP BY LOGIN_ACCOUNT
+        ) s2 ON s2.code = ${operExpr}
+        LEFT JOIN (
+            SELECT TO_CHAR(XQ_ID) AS code, MAX(STAFF_NAME) AS staff_name
+            FROM TR_STAFF_DICT
+            WHERE XQ_ID IS NOT NULL AND STAFF_NAME IS NOT NULL AND STAFF_NAME != ''
+            GROUP BY TO_CHAR(XQ_ID)
+        ) s3 ON s3.code = ${operExpr}
+    </sql>
 
 </mapper>
