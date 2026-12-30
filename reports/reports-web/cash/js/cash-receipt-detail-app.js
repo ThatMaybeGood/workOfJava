@@ -77,10 +77,17 @@ class ReceiptDetailApp {
                 this.load();
             });
         });
-        document.getElementById('operatorFilter').addEventListener('change', (e) => {
-            this.state.operatorNo = e.target.value;
-            this.state.page = 1;
-            this.load();
+        this.operatorPicker = new FuzzySelect(document.getElementById('operatorFilter'), {
+            options: [{ value: '', label: '全部' }],
+            value: '',
+            placeholder: '全部(可搜姓名/工号)',
+            onChange: (val) => {
+                val = val || '';
+                if (val === this.state.operatorNo) return;
+                this.state.operatorNo = val;
+                this.state.page = 1;
+                this.load();
+            }
         });
         document.getElementById('pageSizeSelect').addEventListener('change', (e) => {
             this.state.pageSize = parseInt(e.target.value, 10);
@@ -100,13 +107,14 @@ class ReceiptDetailApp {
     }
 
     initDatePicker() {
-        const today = new Date();
-        this.state.startDate = this.formatDate(today);
-        this.state.endDate = this.formatDate(today);
+        const yesterday = new Date();
+        yesterday.setDate(yesterday.getDate() - 1);
+        this.state.startDate = this.formatDate(yesterday);
+        this.state.endDate = this.formatDate(yesterday);
         this.datePicker = flatpickr(document.getElementById('dateRange'), {
             mode: 'range',
             dateFormat: 'Y/m/d',
-            defaultDate: [this.formatDate(today, '/'), this.formatDate(today, '/')],
+            defaultDate: [this.formatDate(yesterday, '/'), this.formatDate(yesterday, '/')],
             locale: 'zh',
             allowInput: false,
             onChange: (selectedDates) => {
@@ -169,19 +177,12 @@ class ReceiptDetailApp {
     }
 
     refreshOperatorOptions(operators) {
-        const select = document.getElementById('operatorFilter');
-        const selected = this.state.operatorNo;
-        select.innerHTML = '<option value="">全部</option>';
-        (operators || []).forEach(o => {
-            const opt = document.createElement('option');
-            opt.value = o.operNo;
-            opt.textContent = o.operName || o.operNo;
-            select.appendChild(opt);
-        });
-        select.value = selected;
-        if (select.value !== selected) {
-            select.value = '';
-        }
+        if (!this.operatorPicker) return;
+        const options = [{ value: '', label: '全部' }].concat((operators || []).map(o => ({
+            value: o.operNo,
+            label: o.operName || o.operNo
+        })));
+        this.operatorPicker.setOptions(options, this.state.operatorNo);
     }
 
     async load() {

@@ -90,19 +90,19 @@
         LEFT JOIN (
             SELECT STAFF_CODE AS code, MAX(STAFF_NAME) AS staff_name
             FROM TR_STAFF_DICT
-            WHERE STAFF_CODE IS NOT NULL AND STAFF_NAME IS NOT NULL AND STAFF_NAME != ''
+            WHERE STAFF_CODE IS NOT NULL AND STAFF_NAME IS NOT NULL
             GROUP BY STAFF_CODE
         ) s1 ON s1.code = ${operExpr}
         LEFT JOIN (
             SELECT LOGIN_ACCOUNT AS code, MAX(STAFF_NAME) AS staff_name
             FROM TR_STAFF_DICT
-            WHERE LOGIN_ACCOUNT IS NOT NULL AND STAFF_NAME IS NOT NULL AND STAFF_NAME != ''
+            WHERE LOGIN_ACCOUNT IS NOT NULL AND STAFF_NAME IS NOT NULL
             GROUP BY LOGIN_ACCOUNT
         ) s2 ON s2.code = ${operExpr}
         LEFT JOIN (
             SELECT TO_CHAR(XQ_ID) AS code, MAX(STAFF_NAME) AS staff_name
             FROM TR_STAFF_DICT
-            WHERE XQ_ID IS NOT NULL AND STAFF_NAME IS NOT NULL AND STAFF_NAME != ''
+            WHERE XQ_ID IS NOT NULL AND STAFF_NAME IS NOT NULL
             GROUP BY TO_CHAR(XQ_ID)
         ) s3 ON s3.code = ${operExpr}
     </sql>
